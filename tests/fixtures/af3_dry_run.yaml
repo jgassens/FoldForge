@@ -1,0 +1,12 @@
+name: dry_run_protein
+backend: alphafold3
+seeds: [1]
+entities:
+  - id: A
+    type: protein
+    sequence: "MKT"
+run:
+  mode: dry_run
+  model_dir: /models/af3
+  database_dir: /databases/af3
+  container_image: alphafold3:test

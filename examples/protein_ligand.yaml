@@ -1,0 +1,12 @@
+name: protein_ligand
+backend: alphafold3
+seeds: [1, 2]
+entities:
+  - id: A
+    type: protein
+    sequence: "MKT"
+  - id: L
+    type: ligand
+    ccd_code: ATP
+run:
+  mode: export_only

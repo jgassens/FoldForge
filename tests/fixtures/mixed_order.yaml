@@ -1,0 +1,18 @@
+name: mixed_order
+backend: alphafold3
+seeds: [3, 5]
+entities:
+  - id: D
+    type: dna
+    sequence: "ATGC"
+  - id: A
+    type: protein
+    sequence: "MKT"
+  - id: L
+    type: ligand
+    ccd_code: ATP
+  - id: R
+    type: rna
+    sequence: "AGCU"
+run:
+  mode: export_only

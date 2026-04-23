@@ -1,0 +1,12 @@
+name: duplicate_ids
+backend: alphafold3
+seeds: [1]
+entities:
+  - id: A
+    type: protein
+    sequence: "MKT"
+  - id: A
+    type: dna
+    sequence: "ATGC"
+run:
+  mode: export_only

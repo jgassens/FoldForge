@@ -1,0 +1,57 @@
+# FoldFoundry Implementation Plan
+
+## Slice 1 Objective
+
+Create the first CLI-first FoldFoundry scaffold: validated `FoldSpec` YAML input and deterministic AlphaFold 3 export-only JSON.
+
+## Slice 1 Affected Files
+
+- Project configuration: `pyproject.toml`, `.gitignore`
+- Package: `src/foldfoundry/`
+- Examples and fixtures: `examples/`, `tests/fixtures/`, `tests/snapshots/`
+- Documentation: `README.md`, `AGENTS.md`
+
+## Slice 1 Implementation Steps
+
+1. Scaffold the Python 3.12 package with a `foldfoundry` console command.
+2. Implement Pydantic models for `FoldSpec`, `RunConfig`, and slice-1 entity variants.
+3. Add YAML loading and single-line validation error formatting.
+4. Implement pure AlphaFold 3 JSON export with `dialect: "alphafold3"` and `version: 4`.
+5. Add Typer CLI commands for validation and export.
+6. Add examples, fixtures, snapshot tests, CLI tests, and model/export unit tests.
+7. Update docs to use FoldFoundry naming and describe the slice-1 limits.
+
+## Slice 2 Objective
+
+Add an AlphaFold 3 local dry-run runner that prepares a reproducible run directory and prints the Docker command a user would execute later.
+
+## Slice 2 Affected Files
+
+- Package: `src/foldfoundry/models.py`, `src/foldfoundry/cli.py`, `src/foldfoundry/runners/`
+- Examples and tests: `examples/`, `tests/`
+- Documentation: `README.md`, `AGENTS.md`
+
+## Slice 2 Implementation Steps
+
+1. Extend `RunConfig` with `mode: "dry_run"`, `model_dir`, `database_dir`, optional `output_dir`, and optional `container_image`.
+2. Add a pure AlphaFold 3 local dry-run runner that writes `input.json` and renders a Docker command string.
+3. Add `foldfoundry run JOB.yaml --backend alphafold3-local --dry-run [--out-dir PATH] [--force]`.
+4. Require `--dry-run`; do not add execution, subprocess, Docker calls, GPU checks, or environment inspection.
+5. Treat CLI `--out-dir` as an artifact destination only when `run.output_dir` is absent; fail if both are present and disagree.
+6. Add tests for deterministic command rendering, run directory preparation, missing dry-run paths, backend mismatch, and no-execution behavior.
+7. Update docs with the dry-run workflow and the boundary between command preview and actual AF3 execution.
+
+## Risks
+
+- AlphaFold 3 input compatibility is pinned to JSON version 4; older AF3 installs are intentionally out of scope for this slice.
+- The dry-run command follows the official Docker shape but is not executed or validated against a local AF3 install.
+- This project must not automate AlphaFold Server or silently send biological data to remote services.
+
+## Verification
+
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+If `uv` is unavailable, report the blocked checks rather than installing tools.

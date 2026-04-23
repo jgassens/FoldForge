@@ -1,0 +1,240 @@
+"""Integration-style CLI tests."""
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from foldfoundry.cli import app
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SNAPSHOTS = Path(__file__).parent / "snapshots"
+
+
+def test_validate_succeeds_on_valid_yaml() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["validate", str(FIXTURES / "simple_protein.yaml")])
+
+    assert result.exit_code == 0
+    assert "valid FoldFoundry FoldSpec" in result.output
+
+
+def test_validate_fails_on_invalid_yaml() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["validate", str(FIXTURES / "invalid_duplicate_ids.yaml")])
+
+    assert result.exit_code == 1
+    assert "validation error" in result.output
+    assert "entity IDs must be unique" in result.output
+
+
+def test_export_writes_deterministic_json(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out = tmp_path / "input.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--backend",
+            "alphafold3",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert out.read_text(encoding="utf-8") == (SNAPSHOTS / "simple_protein_af3.json").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_export_fails_on_backend_mismatch(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out = tmp_path / "input.json"
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--backend",
+            "colabfold",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "does not match YAML backend" in result.output
+
+
+def test_export_fails_when_output_exists(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out = tmp_path / "input.json"
+    out.write_text("{}", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--backend",
+            "alphafold3",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "file exists" in result.output
+
+
+def test_export_force_overwrites_existing_output(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out = tmp_path / "input.json"
+    out.write_text("{}", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--backend",
+            "alphafold3",
+            "--out",
+            str(out),
+            "--force",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert json.loads(out.read_text(encoding="utf-8"))["dialect"] == "alphafold3"
+
+
+def test_export_rejects_directory_output(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "export",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--backend",
+            "alphafold3",
+            "--out",
+            str(tmp_path),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "not a directory" in result.output
+
+
+def test_run_dry_run_prepares_input_and_prints_command(tmp_path: Path) -> None:
+    runner = CliRunner()
+    run_dir = tmp_path / "run"
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(FIXTURES / "af3_dry_run.yaml"),
+            "--backend",
+            "alphafold3-local",
+            "--dry-run",
+            "--out-dir",
+            str(run_dir),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert (run_dir / "input.json").exists()
+    assert "docker run --rm" in result.output
+    assert "--json_path=/root/af_input/input.json" in result.output
+
+
+def test_run_requires_dry_run_flag(tmp_path: Path) -> None:
+    runner = CliRunner()
+    run_dir = tmp_path / "run"
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(FIXTURES / "af3_dry_run.yaml"),
+            "--backend",
+            "alphafold3-local",
+            "--out-dir",
+            str(run_dir),
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "pass --dry-run" in result.output
+    assert not (run_dir / "input.json").exists()
+
+
+def test_run_rejects_unsupported_runner_backend(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(FIXTURES / "af3_dry_run.yaml"),
+            "--backend",
+            "alphafold3",
+            "--dry-run",
+            "--out-dir",
+            str(tmp_path / "run"),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "unsupported runner backend" in result.output
+
+
+def test_run_rejects_output_dir_mismatch(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(FIXTURES / "af3_dry_run_with_output_dir.yaml"),
+            "--backend",
+            "alphafold3-local",
+            "--dry-run",
+            "--out-dir",
+            str(tmp_path / "different"),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "CLI --out-dir must match YAML output_dir" in result.output
+
+
+def test_run_force_overwrites_generated_input(tmp_path: Path) -> None:
+    runner = CliRunner()
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "input.json").write_text("{}", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(FIXTURES / "af3_dry_run.yaml"),
+            "--backend",
+            "alphafold3-local",
+            "--dry-run",
+            "--out-dir",
+            str(run_dir),
+            "--force",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert json.loads((run_dir / "input.json").read_text(encoding="utf-8"))["version"] == 4

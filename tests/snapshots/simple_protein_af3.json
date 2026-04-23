@@ -1,0 +1,16 @@
+{
+  "name": "simple_protein",
+  "modelSeeds": [
+    1
+  ],
+  "sequences": [
+    {
+      "protein": {
+        "id": "A",
+        "sequence": "MKT"
+      }
+    }
+  ],
+  "dialect": "alphafold3",
+  "version": 4
+}

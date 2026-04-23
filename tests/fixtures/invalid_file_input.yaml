@@ -1,0 +1,9 @@
+name: file_input
+backend: alphafold3
+seeds: [1]
+entities:
+  - id: A
+    type: protein
+    fasta: inputs/protein.fa
+run:
+  mode: export_only
