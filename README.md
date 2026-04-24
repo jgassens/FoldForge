@@ -164,6 +164,12 @@ foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/b
 
 Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
 
+Google Sign-In may reject Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If login is blocked, use the system-browser path instead:
+
+```bash
+python3 -m uv run --no-editable foldfoundry server examples/simple_protein.yaml --out runs/simple_protein/browser/alphafold_server.json --open --force
+```
+
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
 
 For `foldfoundry run`, the YAML `backend` remains `alphafold3`; `--backend alphafold3-local` selects the local runner preview. The command requires `--dry-run` and never executes Docker or AlphaFold.

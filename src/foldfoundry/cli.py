@@ -193,6 +193,10 @@ def browser_command(
     console.print(f"Upload JSON: {session.upload_json}")
     console.print(f"Debug bundle: {session.debug_dir}")
     console.print("Manual only: FoldForge will not upload, click, submit, scrape, or poll jobs.")
+    console.print(
+        "Google Sign-In may reject Carbonyl; use `foldfoundry server --open` "
+        "with a supported browser if login is blocked."
+    )
     console.print("Command: " + shlex.join(command))
     if dry_run:
         return
