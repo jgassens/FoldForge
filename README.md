@@ -1,13 +1,28 @@
-# FoldFoundry
+# FoldForge
 
-FoldFoundry is a CLI-first workflow tool for preparing, validating, and exporting structure-prediction jobs. The current slices turn a small, validated `FoldSpec` YAML file into deterministic AlphaFold 3 input JSON and a dry-run command preview.
+FoldForge is a local-first structure-prediction workflow app. The long-term product is a GUI-centered application for preparing, validating, running, and interpreting folding jobs, but the backbone is being built through CLI-first slices so the core models, backend adapters, runners, parsers, and reports are fast to develop and easy to test.
+
+The current slices turn a small, validated `FoldSpec` YAML file into deterministic AlphaFold 3 input JSON, a dry-run command preview, and a normalized summary of AF3 output directories.
 
 The product center is the deterministic core:
 
 - `FoldSpec` is the source of truth.
 - Backend JSON is generated output.
-- The CLI is the first interface.
-- GUI, LLM patching, runners, and result parsing come later.
+- The CLI is the development and testing interface for the core.
+- The GUI will become the primary user-facing application once the core workflows are stable.
+- LLM patching remains an optional assistant layer, not the source of truth.
+
+## Roadmap Strategy
+
+FoldForge is being built from the inside out:
+
+1. **Deterministic core:** `FoldSpec`, validation, backend exports, runners, parsers, and reports.
+2. **CLI backbone:** commands that expose every workflow in a scriptable, testable form.
+3. **Visualization/report layer:** static reports and confidence plots generated from parsed results.
+4. **GUI application:** a thin visual workflow over the same core modules, with no backend logic hidden in UI code.
+5. **Optional assistant layer:** natural-language patch generation that proposes inspectable changes to `FoldSpec`.
+
+The CLI is not the final user experience. It is the scaffold that lets us move quickly without sacrificing correctness before the GUI arrives.
 
 ## Current Scope
 
@@ -18,14 +33,16 @@ Implemented in this scaffold:
 - YAML validation for inline `FoldSpec` files
 - AlphaFold 3 export-only JSON
 - AlphaFold 3 local dry-run command preparation
+- AlphaFold 3 result parsing and `summarize`
 - Protein, DNA, RNA, ligand SMILES, and ligand CCD inputs
 - Golden fixture tests for deterministic export
 
 Explicitly out of scope for this slice:
 
 - job execution, Docker invocation, subprocesses, or network calls
-- GUI code
+- GUI code, except for roadmap/design planning
 - LLM patch generation
+- report rendering
 - FASTA, SDF, MSA, template, modification, userCCD, and path-based inputs
 - AF3 multi-copy entity IDs
 - compatibility with AF3 JSON versions older than version 4
@@ -110,9 +127,19 @@ Prepare an AlphaFold 3 dry-run directory and print the Docker command:
 foldfoundry run examples/af3_dry_run.yaml --backend alphafold3-local --dry-run --out-dir runs/dry_run_protein
 ```
 
+Summarize an AlphaFold 3 output directory:
+
+```bash
+foldfoundry summarize tests/fixtures/af3_outputs/hello_fold
+```
+
+The summary is deterministic tab-separated text with one row per ranked prediction. It includes job name, backend, rank, seed, sample, ranking score, mean atom pLDDT when `atom_plddts` is available, pTM, ipTM, clash status, and relevant result paths.
+
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
 
 For `foldfoundry run`, the YAML `backend` remains `alphafold3`; `--backend alphafold3-local` selects the local runner preview. The command requires `--dry-run` and never executes Docker or AlphaFold.
+
+For `foldfoundry summarize`, the input is an existing local AF3 output directory. It only reads files and never runs AlphaFold.
 
 Output behavior:
 
@@ -123,7 +150,7 @@ Output behavior:
 
 ## AlphaFold 3 Export
 
-FoldFoundry emits one AF3 job per JSON file as a top-level object:
+FoldForge emits one AF3 job per JSON file as a top-level object:
 
 ```json
 {
@@ -149,6 +176,16 @@ Entity mappings:
 - `type: rna` -> `{"rna": {"id": "...", "sequence": "..."}}`
 - ligand `smiles` -> `{"ligand": {"id": "...", "smiles": "..."}}`
 - ligand `ccd_code` -> `{"ligand": {"id": "...", "ccdCodes": ["..."]}}`
+
+## AlphaFold 3 Summaries
+
+The AF3 parser expects the output layout documented by Google DeepMind:
+
+- `<job_name>_ranking_scores.csv`
+- top-ranked root files: `<job_name>_model.cif`, `<job_name>_summary_confidences.json`, and optionally `<job_name>_confidences.json`
+- per-sample directories named `seed-<seed>_sample-<sample>/`
+
+The parser reads summary confidence metrics such as `ranking_score`, `ptm`, `iptm`, `fraction_disordered`, and `has_clash`. It computes mean atom pLDDT only when `atom_plddts` is present in a confidence JSON.
 
 ## Development
 

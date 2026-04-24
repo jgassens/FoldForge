@@ -16,7 +16,7 @@ def test_validate_succeeds_on_valid_yaml() -> None:
     result = runner.invoke(app, ["validate", str(FIXTURES / "simple_protein.yaml")])
 
     assert result.exit_code == 0
-    assert "valid FoldFoundry FoldSpec" in result.output
+    assert "valid FoldForge FoldSpec" in result.output
 
 
 def test_validate_fails_on_invalid_yaml() -> None:
@@ -238,3 +238,29 @@ def test_run_force_overwrites_generated_input(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert json.loads((run_dir / "input.json").read_text(encoding="utf-8"))["version"] == 4
+
+
+def test_summarize_prints_af3_result_summary() -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        ["summarize", str(FIXTURES / "af3_outputs" / "hello_fold")],
+    )
+
+    assert result.exit_code == 0
+    assert "job\tbackend\trank\tseed\tsample\tranking_score" in result.output
+    assert "hello_fold\talphafold3\t1\t1234\t1\t0.910\t92.000" in result.output
+
+
+def test_summarize_fails_on_invalid_af3_result_dir() -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        ["summarize", str(FIXTURES / "af3_outputs" / "missing_ranking")],
+    )
+
+    assert result.exit_code == 2
+    assert "result error" in result.output
+    assert "missing" in result.output

@@ -1,8 +1,19 @@
-# FoldFoundry Implementation Plan
+# FoldForge Implementation Plan
+
+## Product Direction
+
+FoldForge is ultimately a GUI-centered local workflow application for structure-prediction jobs. The CLI is the backbone used to build, test, and harden the deterministic core before GUI workflows sit on top of it.
+
+Roadmap shape:
+
+1. Build and test the deterministic core through CLI slices.
+2. Add static reports and confidence visualizations from parsed outputs.
+3. Add a thin GUI that calls the same core workflows rather than owning backend logic.
+4. Add extra backends, LLM patching, and HPC helpers once the core loop is stable.
 
 ## Slice 1 Objective
 
-Create the first CLI-first FoldFoundry scaffold: validated `FoldSpec` YAML input and deterministic AlphaFold 3 export-only JSON.
+Create the first CLI-first FoldForge scaffold: validated `FoldSpec` YAML input and deterministic AlphaFold 3 export-only JSON.
 
 ## Slice 1 Affected Files
 
@@ -19,7 +30,7 @@ Create the first CLI-first FoldFoundry scaffold: validated `FoldSpec` YAML input
 4. Implement pure AlphaFold 3 JSON export with `dialect: "alphafold3"` and `version: 4`.
 5. Add Typer CLI commands for validation and export.
 6. Add examples, fixtures, snapshot tests, CLI tests, and model/export unit tests.
-7. Update docs to use FoldFoundry naming and describe the slice-1 limits.
+7. Update docs to use FoldForge naming and describe the slice-1 limits.
 
 ## Slice 2 Objective
 
@@ -46,6 +57,25 @@ Add an AlphaFold 3 local dry-run runner that prepares a reproducible run directo
 - AlphaFold 3 input compatibility is pinned to JSON version 4; older AF3 installs are intentionally out of scope for this slice.
 - The dry-run command follows the official Docker shape but is not executed or validated against a local AF3 install.
 - This project must not automate AlphaFold Server or silently send biological data to remote services.
+
+## Slice 3 Objective
+
+Add fixture-driven AlphaFold 3 result parsing and a `foldfoundry summarize RUN_DIR` command.
+
+## Slice 3 Affected Files
+
+- Package: `src/foldfoundry/results/`, `src/foldfoundry/cli.py`, `src/foldfoundry/errors.py`
+- Fixtures and tests: `tests/fixtures/af3_outputs/`, `tests/test_af3_results.py`, CLI tests
+- Documentation: `README.md`, `AGENTS.md`
+
+## Slice 3 Implementation Steps
+
+1. Add normalized result models for prediction summaries.
+2. Parse AF3 output directories containing `*_ranking_scores.csv`, `*_summary_confidences.json`, `*_confidences.json`, and `*_model.cif`.
+3. Support per-sample directories named `seed-<seed>_sample-<sample>` and top-ranked root files.
+4. Compute mean atom pLDDT from `atom_plddts` only when present in a confidence JSON; do not require or parse large optional arrays beyond that field.
+5. Add `foldfoundry summarize RUN_DIR` with deterministic text output and no network, subprocess, Docker, or AF3 execution.
+6. Add fake AF3 fixture directories and tests for successful parsing, missing required files, ranking order, top-ranked paths, and CLI output.
 
 ## Verification
 

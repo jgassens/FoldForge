@@ -8,13 +8,19 @@ from pydantic import ValidationError
 from rich.console import Console
 
 from foldfoundry.backends.alphafold3 import write_af3_json
-from foldfoundry.errors import ExportError, YamlLoadError, format_validation_errors
+from foldfoundry.errors import (
+    ExportError,
+    ResultParseError,
+    YamlLoadError,
+    format_validation_errors,
+)
 from foldfoundry.io.yaml_io import load_fold_spec
 from foldfoundry.models import FoldSpec
+from foldfoundry.results.alphafold3 import format_af3_summary, parse_af3_results
 from foldfoundry.runners.alphafold3 import prepare_af3_dry_run
 
 app = typer.Typer(
-    help="FoldFoundry prepares validated structure-prediction job inputs.",
+    help="FoldForge prepares validated structure-prediction job inputs.",
     no_args_is_help=True,
 )
 console = Console(soft_wrap=True)
@@ -27,7 +33,7 @@ def validate_command(
 ) -> None:
     """Validate a FoldSpec YAML file."""
     spec = _load_or_exit(job)
-    console.print(f"OK: {job} is a valid FoldFoundry FoldSpec for {spec.backend}.")
+    console.print(f"OK: {job} is a valid FoldForge FoldSpec for {spec.backend}.")
 
 
 @app.command("export")
@@ -101,6 +107,19 @@ def run_command(
     console.print(dry_run_plan.command)
 
 
+@app.command("summarize")
+def summarize_command(
+    run_dir: Annotated[Path, typer.Argument(help="Path to an AlphaFold 3 output directory.")],
+) -> None:
+    """Summarize an AlphaFold 3 output directory."""
+    try:
+        summary = parse_af3_results(run_dir)
+    except ResultParseError as exc:
+        _exit_result_error(str(exc))
+
+    typer.echo(format_af3_summary(summary))
+
+
 def _load_or_exit(job: Path) -> FoldSpec:
     try:
         return load_fold_spec(job)
@@ -119,6 +138,11 @@ def _exit_validation_error(message: str) -> NoReturn:
 
 def _exit_export_error(message: str) -> NoReturn:
     err_console.print(f"export error: {message}")
+    raise typer.Exit(2)
+
+
+def _exit_result_error(message: str) -> NoReturn:
+    err_console.print(f"result error: {message}")
     raise typer.Exit(2)
 
 

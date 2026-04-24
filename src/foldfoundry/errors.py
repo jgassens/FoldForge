@@ -18,6 +18,10 @@ class ExportError(FoldFoundryError):
     """Raised when an export cannot be written."""
 
 
+class ResultParseError(FoldFoundryError):
+    """Raised when backend results cannot be parsed."""
+
+
 _UNION_LABELS = {"protein", "dna", "rna", "ligand"}
 
 

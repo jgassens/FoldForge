@@ -1,19 +1,19 @@
 # AGENTS.md
 
-This repository builds a CLI-first application for preparing, validating, running, and interpreting structure-prediction jobs. The project name is **FoldFoundry** and the Python package/CLI command is `foldfoundry`.
+This repository builds **FoldForge**, a local-first structure-prediction workflow application. The long-term product is GUI-centered, while the backend and workflow backbone are built through CLI-first slices for speed, testability, and architectural clarity. The Python package/CLI command is `foldfoundry`.
 
 ## Product definition
 
-Build a local-first workflow tool for protein / nucleic-acid / ligand structure prediction.
+Build a local-first GUI application for protein / nucleic-acid / ligand structure prediction, backed by a deterministic core that is exposed and tested through the CLI first.
 
-The core product is not "an AlphaFold GUI." The core product is:
+The final product should feel like a focused desktop/workbench-style application, not merely "an AlphaFold GUI." The foundation is:
 
 1. a neutral job specification (`FoldSpec`),
 2. validators that turn user input into a valid, reproducible job,
 3. backend adapters that export native inputs for supported predictors,
 4. runners that can print or execute commands locally or on HPC,
 5. parsers that summarize outputs into a consistent report,
-6. thin front ends: CLI first, GUI later, LLM chat as a patch generator.
+6. thin front ends: CLI first for development/testing, GUI as the main application, LLM chat as a patch generator.
 
 ## Hard boundaries
 
@@ -33,19 +33,20 @@ Follow these rules unless the task explicitly overrides them.
 
 ## Current scope and priorities
 
-Implement in this order:
+Implement in this order. The CLI remains the backbone until the GUI has stable core workflows to call:
 
 1. project scaffold and local developer workflow,
 2. `FoldSpec` models and YAML validation,
 3. AlphaFold 3 export-only backend,
 4. AlphaFold 3 dry-run runner,
 5. AlphaFold 3 result parsing and summary report,
-6. ColabFold / LocalColabFold backend,
-7. LLM patch layer,
-8. minimal GUI,
-9. HPC / SLURM helpers.
+6. static HTML reports and confidence visualizations,
+7. minimal GUI over existing core workflows,
+8. ColabFold / LocalColabFold backend,
+9. LLM patch layer,
+10. HPC / SLURM helpers.
 
-Do not jump ahead to the GUI unless the task explicitly requests it.
+Do not put backend business logic in the GUI. GUI work should only begin once the workflow it presents already exists in core modules and CLI tests, unless the task explicitly asks for exploratory GUI planning.
 
 ## Architecture rules
 
@@ -63,9 +64,9 @@ Use the following layering:
 
 Dependency direction must remain inward. UI and CLI may depend on core modules; core modules must not depend on UI.
 
-## CLI requirements
+## CLI and GUI requirements
 
-The CLI is the primary interface until the GUI ships.
+The CLI is the primary development and testing interface until the GUI ships. Every meaningful GUI workflow should be backed by a CLI-accessible core workflow so it can be tested without UI automation.
 
 Target commands:
 
@@ -82,6 +83,12 @@ Every new CLI command must have:
 - useful `--help` text,
 - at least one integration-style CLI test,
 - deterministic output on fixture inputs.
+
+The GUI must remain thin:
+
+- GUI code calls core modules rather than reimplementing validation, export, runner, parser, or report logic.
+- GUI state should serialize to or derive from `FoldSpec` and parsed result models.
+- GUI actions that prepare or run jobs must go through the same validation and dry-run/execute boundaries as the CLI.
 
 ## LLM rules
 

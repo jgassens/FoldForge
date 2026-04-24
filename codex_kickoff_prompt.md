@@ -1,6 +1,8 @@
-# FoldFoundry kickoff prompt
+# FoldForge kickoff prompt
 
-You are working in a new repository for a CLI-first structure-prediction workflow tool called **FoldFoundry**.
+You are working in a repository for a local-first structure-prediction workflow app called **FoldForge**.
+
+The long-term product is GUI-centered. The backend, workflow engine, and validation/reporting backbone are being built through CLI-first slices so development is fast, deterministic, and easy to test.
 
 Read `AGENTS.md`, `PLANS.md`, and `README.md` first and follow them strictly.
 
