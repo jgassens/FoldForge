@@ -150,6 +150,12 @@ Prepare a CLI-launched Carbonyl mini-browser session:
 foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
 ```
 
+If `foldfoundry` is not on your shell `PATH`, run it through the local project environment:
+
+```bash
+python3 -m uv run --no-editable foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+```
+
 This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The browser remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
 
 ```bash
