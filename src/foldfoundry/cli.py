@@ -193,10 +193,11 @@ def browser_command(
     console.print(f"Upload JSON: {session.upload_json}")
     console.print(f"Debug bundle: {session.debug_dir}")
     console.print("Manual only: FoldForge will not upload, click, submit, scrape, or poll jobs.")
-    console.print(
-        "Google Sign-In may reject Carbonyl; use `foldfoundry server --open` "
-        "with a supported browser if login is blocked."
-    )
+    if _should_warn_google_oauth(executable):
+        console.print(
+            "Google Sign-In may reject plain Carbonyl; try "
+            "`--carbonyl carbonyl-stealth` if login is blocked."
+        )
     console.print("Command: " + shlex.join(command))
     if dry_run:
         return
@@ -238,6 +239,10 @@ def _find_carbonyl_or_exit(executable: str) -> str:
         return find_carbonyl_executable(executable)
     except BrowserLaunchError as exc:
         _exit_export_error(str(exc))
+
+
+def _should_warn_google_oauth(executable: str) -> bool:
+    return "stealth" not in Path(executable).name
 
 
 def _open_alphafold_server() -> None:

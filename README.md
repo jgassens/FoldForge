@@ -153,7 +153,7 @@ foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/b
 If `foldfoundry` is not on your shell `PATH`, run it through the local project environment:
 
 ```bash
-python3 -m uv run --no-editable foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+python3 -m uv run foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
 ```
 
 This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The browser remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
@@ -164,10 +164,10 @@ foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/b
 
 Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
 
-Google Sign-In may reject Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If login is blocked, use the system-browser path instead:
+Google Sign-In may reject plain Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If you have `carbonyl-stealth`, pass it explicitly:
 
 ```bash
-python3 -m uv run --no-editable foldfoundry server examples/simple_protein.yaml --out runs/simple_protein/browser/alphafold_server.json --open --force
+python3 -m uv run foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --carbonyl carbonyl-stealth --force
 ```
 
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
@@ -246,10 +246,10 @@ Install dependencies with `uv` when available:
 uv sync --dev
 ```
 
-When running the installed CLI from a source checkout, use uv's non-editable mode:
+When running the CLI from a source checkout, let uv manage the local project environment:
 
 ```bash
-uv run --no-editable foldfoundry --help
+uv run foldfoundry --help
 ```
 
 Required checks:

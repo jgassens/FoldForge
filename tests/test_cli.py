@@ -309,13 +309,34 @@ def test_browser_dry_run_prepares_carbonyl_session(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "prepared Carbonyl browser session" in result.output
-    assert "Google Sign-In may reject Carbonyl" in result.output
+    assert "Google Sign-In may reject plain Carbonyl" in result.output
     assert "carbonyl https://alphafoldserver.com/" in result.output
     assert (
         json.loads((out_dir / "alphafold_server.json").read_text(encoding="utf-8"))[0]["dialect"]
         == "alphafoldserver"
     )
     assert (out_dir / "debug" / "session.json").exists()
+
+
+def test_browser_dry_run_with_stealth_suppresses_oauth_warning(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "browser",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--out-dir",
+            str(tmp_path / "browser"),
+            "--dry-run",
+            "--carbonyl",
+            "carbonyl-stealth",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Google Sign-In may reject plain Carbonyl" not in result.output
+    assert "carbonyl-stealth https://alphafoldserver.com/" in result.output
 
 
 def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
