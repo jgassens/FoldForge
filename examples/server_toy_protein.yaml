@@ -1,0 +1,9 @@
+name: toy_protein
+backend: alphafold3
+seeds: [1]
+entities:
+  - id: A
+    type: protein
+    sequence: "MKTAYIAKQRQISFVKSHFSRQDILDLWIYHTQGYFPDWQNY"
+run:
+  mode: export_only

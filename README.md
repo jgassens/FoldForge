@@ -64,6 +64,10 @@ run:
   mode: export_only
 ```
 
+This tiny `MKT` job is the golden fixture for deterministic local tests. For live
+AlphaFold Server upload checks, use `examples/server_toy_protein.yaml`; the
+server rejects very short toy sequences before it will enable draft submission.
+
 Protein, DNA, and RNA entities use inline `sequence`. Ligands use exactly one of `smiles` or `ccd_code`.
 
 ```yaml
@@ -139,7 +143,7 @@ The summary is deterministic tab-separated text with one row per ranked predicti
 Prepare an AlphaFold Server upload JSON file for manual web submission:
 
 ```bash
-foldfoundry server examples/simple_protein.yaml --out runs/simple_protein/alphafold_server.json --open
+foldfoundry server examples/server_toy_protein.yaml --out runs/toy_protein/alphafold_server.json --open
 ```
 
 This writes `dialect: "alphafoldserver"` JSON for AlphaFold Server's Upload JSON flow and optionally opens [AlphaFold Server](https://alphafoldserver.com/) in your system browser. The richer CLI browser workflow is `foldfoundry browser`, which keeps FoldForge aware of the validated `FoldSpec`, generated upload JSON, timestamps, and debug artifacts. FoldForge does not log in, click through the site, scrape results, or submit jobs automatically. AlphaFold Server upload JSON supports the server's allowed CCD ligands; arbitrary SMILES ligands are rejected for this workflow.
@@ -147,19 +151,19 @@ This writes `dialect: "alphafoldserver"` JSON for AlphaFold Server's Upload JSON
 Prepare a CLI-launched Carbonyl mini-browser session:
 
 ```bash
-foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser
 ```
 
 If `foldfoundry` is not on your shell `PATH`, run it through the local project environment:
 
 ```bash
-python3 -m uv run --no-editable --reinstall-package foldfoundry foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+python3 -m uv run --no-editable --reinstall-package foldfoundry foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser
 ```
 
 This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The browser remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
 
 ```bash
-foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --dry-run
+foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser --dry-run
 ```
 
 Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
@@ -167,8 +171,12 @@ Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/
 Google Sign-In may reject plain Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If you have `carbonyl-stealth`, pass it explicitly:
 
 ```bash
-python3 -m uv run --no-editable --reinstall-package foldfoundry foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --carbonyl carbonyl-stealth --force
+python3 -m uv run --no-editable --reinstall-package foldfoundry foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser --carbonyl carbonyl-stealth --force
 ```
+
+For a live server smoke test, stop after AlphaFold Server shows a green check for
+`toy_protein` and enables `Submit job as draft`. That verifies the generated JSON
+is accepted without consuming quota or submitting a job.
 
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
 
