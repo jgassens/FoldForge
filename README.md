@@ -153,7 +153,7 @@ foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/b
 If `foldfoundry` is not on your shell `PATH`, run it through the local project environment:
 
 ```bash
-python3 -m uv run foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+python3 -m uv run --no-editable foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
 ```
 
 This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The browser remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
@@ -167,7 +167,7 @@ Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/
 Google Sign-In may reject plain Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If you have `carbonyl-stealth`, pass it explicitly:
 
 ```bash
-python3 -m uv run foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --carbonyl carbonyl-stealth --force
+python3 -m uv run --no-editable foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --carbonyl carbonyl-stealth --force
 ```
 
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
@@ -246,10 +246,10 @@ Install dependencies with `uv` when available:
 uv sync --dev
 ```
 
-When running the CLI from a source checkout, let uv manage the local project environment:
+When running the CLI from a source checkout on this setup, use uv's non-editable install mode:
 
 ```bash
-uv run foldfoundry --help
+uv run --no-editable foldfoundry --help
 ```
 
 Required checks:
