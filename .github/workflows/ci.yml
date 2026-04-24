@@ -49,4 +49,6 @@ jobs:
         run: |
           uv run --no-editable foldfoundry --help
           uv run --no-editable foldfoundry validate examples/simple_protein.yaml
+          uv run --no-editable foldfoundry server examples/simple_protein.yaml --out /tmp/alphafold_server.json
+          uv run --no-editable foldfoundry browser examples/simple_protein.yaml --out-dir /tmp/alphafold_browser --dry-run
           uv run --no-editable foldfoundry summarize tests/fixtures/af3_outputs/hello_fold

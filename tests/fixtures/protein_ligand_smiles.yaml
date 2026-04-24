@@ -1,0 +1,12 @@
+name: protein_ligand_smiles
+backend: alphafold3
+seeds: [1]
+entities:
+  - id: A
+    type: protein
+    sequence: "MKT"
+  - id: L
+    type: ligand
+    smiles: "CCO"
+run:
+  mode: export_only

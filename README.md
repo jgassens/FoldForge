@@ -34,6 +34,7 @@ Implemented in this scaffold:
 - AlphaFold 3 export-only JSON
 - AlphaFold 3 local dry-run command preparation
 - AlphaFold 3 result parsing and `summarize`
+- AlphaFold Server upload JSON and user-operated Carbonyl browser session preparation
 - Protein, DNA, RNA, ligand SMILES, and ligand CCD inputs
 - Golden fixture tests for deterministic export
 
@@ -135,11 +136,49 @@ foldfoundry summarize tests/fixtures/af3_outputs/hello_fold
 
 The summary is deterministic tab-separated text with one row per ranked prediction. It includes job name, backend, rank, seed, sample, ranking score, mean atom pLDDT when `atom_plddts` is available, pTM, ipTM, clash status, and relevant result paths.
 
+Prepare an AlphaFold Server upload JSON file for manual web submission:
+
+```bash
+foldfoundry server examples/simple_protein.yaml --out runs/simple_protein/alphafold_server.json --open
+```
+
+This writes `dialect: "alphafoldserver"` JSON for AlphaFold Server's Upload JSON flow and optionally opens [AlphaFold Server](https://alphafoldserver.com/) in your system browser. The richer CLI browser workflow is `foldfoundry browser`, which keeps FoldForge aware of the validated `FoldSpec`, generated upload JSON, timestamps, and debug artifacts. FoldForge does not log in, click through the site, scrape results, or submit jobs automatically. AlphaFold Server upload JSON supports the server's allowed CCD ligands; arbitrary SMILES ligands are rejected for this workflow.
+
+Prepare a CLI-launched Carbonyl mini-browser session:
+
+```bash
+foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser
+```
+
+This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The browser remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
+
+```bash
+foldfoundry browser examples/simple_protein.yaml --out-dir runs/simple_protein/browser --dry-run
+```
+
+Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
+
 For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
 
 For `foldfoundry run`, the YAML `backend` remains `alphafold3`; `--backend alphafold3-local` selects the local runner preview. The command requires `--dry-run` and never executes Docker or AlphaFold.
 
 For `foldfoundry summarize`, the input is an existing local AF3 output directory. It only reads files and never runs AlphaFold.
+
+For `foldfoundry server`, the input is a validated local `FoldSpec`; the command writes a JSON draft for manual upload and never transmits biological data itself.
+
+For `foldfoundry browser`, the input is a validated local `FoldSpec`; the command writes a browser session directory and launches Carbonyl only after an explicit user command. FoldForge still does not upload or submit anything automatically.
+
+## AlphaFold Server Mini-Browser Direction
+
+The CLI now supports a Carbonyl-powered mini-browser session, and the GUI should eventually include the same idea as an embedded Chromium-based mini-browser for AlphaFold Server work. The browser is user-operated: users sign in, upload JSON, review drafts, and submit jobs themselves. FoldForge's role is to keep the submission context inspectable and debuggable:
+
+- generate the official AlphaFold Server upload JSON from validated `FoldSpec`
+- show the current local spec and generated JSON next to the browser
+- capture browser console and network errors for local debugging when the selected browser backend exposes them
+- capture optional screenshots and downloaded result zips when the user asks
+- associate downloads with the originating `FoldSpec`
+
+The mini-browser must not automate login, click submission controls, bypass quotas, scrape hidden APIs, poll jobs, or upload biological data without a direct user action.
 
 Output behavior:
 

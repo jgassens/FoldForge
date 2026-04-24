@@ -18,6 +18,10 @@ class ExportError(FoldFoundryError):
     """Raised when an export cannot be written."""
 
 
+class BrowserLaunchError(FoldFoundryError):
+    """Raised when a user-operated browser session cannot be launched."""
+
+
 class ResultParseError(FoldFoundryError):
     """Raised when backend results cannot be parsed."""
 

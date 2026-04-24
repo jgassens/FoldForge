@@ -26,6 +26,9 @@ Follow these rules unless the task explicitly overrides them.
 - Always add `--dry-run` before `--execute` for new runner backends.
 - Dry-run runner code may render commands and prepare local artifacts, but must not call Docker, subprocesses, GPUs, or remote services.
 - Do not automate, scrape, or imitate AlphaFold Server.
+- A manual AlphaFold Server helper may generate official Upload JSON files and open the server URL only after an explicit user command; it must not log in, click, submit, scrape, poll, or bypass quotas.
+- Carbonyl is the selected first CLI mini-browser backend for user-driven AlphaFold Server sessions. It may be launched only after an explicit user command and must not automate login, upload, submission, scraping, polling, or quota bypassing.
+- A future embedded Chromium mini-browser is allowed for GUI AlphaFold Server sessions. It may capture local debugging context such as generated JSON, screenshots, browser console messages, network errors, timestamps, and downloaded files. It must not automate login, upload, submission, scraping, polling, or quota bypassing.
 - Do not bundle AlphaFold, AlphaFold 3, ColabFold, Boltz, or Chai model weights or databases in this repository.
 - Do not require network access in unit tests.
 - Do not silently send biological sequences or structures to a remote API. Remote LLM use must be explicit and provider-selected.
@@ -75,6 +78,8 @@ Target commands:
 - `foldfoundry export JOB.yaml --backend alphafold3 --out input.json`
 - `foldfoundry run JOB.yaml --backend alphafold3-local --dry-run`
 - `foldfoundry summarize RUN_DIR`
+- `foldfoundry server JOB.yaml --out alphafold_server.json`
+- `foldfoundry browser JOB.yaml --out-dir runs/<job>/browser`
 - `foldfoundry report RUN_DIR --out report.html`
 - `foldfoundry ask "..."`
 

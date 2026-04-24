@@ -264,3 +264,72 @@ def test_summarize_fails_on_invalid_af3_result_dir() -> None:
     assert result.exit_code == 2
     assert "result error" in result.output
     assert "missing" in result.output
+
+
+def test_server_writes_alphafold_server_json(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out = tmp_path / "server.json"
+
+    result = runner.invoke(
+        app,
+        ["server", str(FIXTURES / "simple_protein.yaml"), "--out", str(out)],
+    )
+
+    assert result.exit_code == 0
+    assert "AlphaFold Server upload JSON" in result.output
+    assert json.loads(out.read_text(encoding="utf-8"))[0]["dialect"] == "alphafoldserver"
+
+
+def test_server_fails_for_smiles_ligand(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        ["server", str(FIXTURES / "protein_ligand_smiles.yaml"), "--out", str(tmp_path / "x.json")],
+    )
+
+    assert result.exit_code == 2
+    assert "does not support SMILES" in result.output
+
+
+def test_browser_dry_run_prepares_carbonyl_session(tmp_path: Path) -> None:
+    runner = CliRunner()
+    out_dir = tmp_path / "browser"
+
+    result = runner.invoke(
+        app,
+        [
+            "browser",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--out-dir",
+            str(out_dir),
+            "--dry-run",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "prepared Carbonyl browser session" in result.output
+    assert "carbonyl https://alphafoldserver.com/" in result.output
+    assert (
+        json.loads((out_dir / "alphafold_server.json").read_text(encoding="utf-8"))[0]["dialect"]
+        == "alphafoldserver"
+    )
+    assert (out_dir / "debug" / "session.json").exists()
+
+
+def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "browser",
+            str(FIXTURES / "protein_ligand_smiles.yaml"),
+            "--out-dir",
+            str(tmp_path / "browser"),
+            "--dry-run",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "does not support SMILES" in result.output

@@ -16,6 +16,10 @@ FORBIDDEN_IMPORTS = {
     "urllib.request",
 }
 
+ALLOWED_FORBIDDEN_IMPORTS = {
+    "browser/carbonyl.py": {"subprocess"},
+}
+
 
 def test_product_code_does_not_import_execution_or_network_clients() -> None:
     violations: list[str] = []
@@ -28,6 +32,9 @@ def test_product_code_does_not_import_execution_or_network_clients() -> None:
                 continue
             forbidden = _matching_forbidden_import(module_name)
             if forbidden is not None:
+                relative_path = str(path.relative_to(SRC))
+                if forbidden in ALLOWED_FORBIDDEN_IMPORTS.get(relative_path, set()):
+                    continue
                 violations.append(f"{path.relative_to(SRC)} imports {forbidden}")
 
     assert violations == []

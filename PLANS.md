@@ -89,6 +89,34 @@ Harden the current implementation with CI, coverage, parser edge-case tests, and
 4. Add parser tests for malformed ranking CSVs, duplicate ranking files, missing sample directories, invalid JSON, invalid confidence types, and missing optional confidence JSON.
 5. Add a source-level boundary test that fails if product code imports subprocess, Docker SDKs, network clients, or remote LLM clients before those integration layers exist.
 
+## Pragmatic Web Submission Helper
+
+Add a manual AlphaFold Server workflow for near-term work:
+
+1. Generate official `alphafoldserver` JSON upload payloads from validated `FoldSpec` inputs.
+2. Support protein, DNA, RNA, and allowed CCD-code ligands; reject arbitrary SMILES ligands for this workflow.
+3. Add `foldfoundry server JOB.yaml --out alphafold_server.json [--open]`.
+4. Make `--open` launch the AlphaFold Server URL only as a temporary CLI fallback; do not automate login, clicking, upload, submission, scraping, polling, or quota bypassing.
+
+## Carbonyl Mini-Browser Direction
+
+Carbonyl is the first selected mini-browser backend because it is Chromium-based, terminal-native, macOS-compatible, and BSD-3-Clause licensed. The GUI should later include an embedded Chromium-based mini-browser for AlphaFold Server sessions once the GUI shell exists. The same user-operated browser session is launchable from the CLI for current work and debugging.
+
+Design requirements:
+
+1. User-driven only: the user signs in, uploads JSON, reviews drafts, and submits jobs manually.
+2. FoldForge may generate JSON drafts and display them beside the browser.
+3. FoldForge may collect local debugging context: `FoldSpec`, generated upload JSON, browser console messages, network errors, timestamps, screenshots, and user-selected downloads.
+4. The mini-browser must not automate login, submission, scraping, polling, quota bypassing, or hidden API calls.
+5. A browser session/debug bundle should be attachable to later bug reports and result parsing work.
+
+CLI slice:
+
+1. Add `foldfoundry browser JOB.yaml --out-dir runs/<job>/alphafold_server_browser [--force] [--dry-run]`.
+2. Generate `alphafold_server.json`, a downloads directory, and debug JSONL/session metadata.
+3. Launch Chromium through an optional browser dependency only when the user runs the command.
+4. Keep tests browser-free by injecting a fake launcher and never requiring live network access.
+
 ## Verification
 
 - `uv run pytest`
