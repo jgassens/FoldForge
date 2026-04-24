@@ -166,6 +166,11 @@ This writes the same AlphaFold Server upload JSON plus a local debug bundle unde
 foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser --dry-run
 ```
 
+Carbonyl may render AlphaFold Server's upload button without exposing a usable
+native file picker in the terminal. The browser command prints both the relative
+and absolute upload JSON paths; use the absolute path if the browser asks for a
+file path or if a user-directed path-injection workflow is needed.
+
 Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
 
 Google Sign-In may reject plain Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If you have `carbonyl-stealth`, pass it explicitly:
@@ -194,6 +199,7 @@ The CLI now supports a Carbonyl-powered mini-browser session, and the GUI should
 
 - generate the official AlphaFold Server upload JSON from validated `FoldSpec`
 - show the current local spec and generated JSON next to the browser
+- expose the absolute upload JSON path because terminal browsers may not support a usable file picker
 - capture browser console and network errors for local debugging when the selected browser backend exposes them
 - capture optional screenshots and downloaded result zips when the user asks
 - associate downloads with the originating `FoldSpec`

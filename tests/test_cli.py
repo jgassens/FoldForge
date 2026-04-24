@@ -309,6 +309,10 @@ def test_browser_dry_run_prepares_carbonyl_session(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "prepared Carbonyl browser session" in result.output
+    assert f"Upload JSON absolute path: {(out_dir / 'alphafold_server.json').resolve()}" in (
+        result.output
+    )
+    assert "may not expose a usable native file picker" in result.output
     assert "Google Sign-In may reject plain Carbonyl" in result.output
     assert "carbonyl https://alphafoldserver.com/" in result.output
     assert (

@@ -28,6 +28,7 @@ Follow these rules unless the task explicitly overrides them.
 - Do not automate, scrape, or imitate AlphaFold Server.
 - A manual AlphaFold Server helper may generate official Upload JSON files and open the server URL only after an explicit user command; it must not log in, click, submit, scrape, poll, or bypass quotas.
 - Carbonyl is the selected first CLI mini-browser backend for user-driven AlphaFold Server sessions. It may be launched only after an explicit user command and must not automate login, upload, submission, scraping, polling, or quota bypassing.
+- Carbonyl and similar terminal mini-browsers may not expose a usable native file picker. Browser-session helpers must print and record the absolute generated upload JSON path, and docs/tests should treat explicit path entry or user-directed path injection as part of the manual workflow. Do not silently upload the file for the user.
 - A future embedded Chromium mini-browser is allowed for GUI AlphaFold Server sessions. It may capture local debugging context such as generated JSON, screenshots, browser console messages, network errors, timestamps, and downloaded files. It must not automate login, upload, submission, scraping, polling, or quota bypassing.
 - Do not bundle AlphaFold, AlphaFold 3, ColabFold, Boltz, or Chai model weights or databases in this repository.
 - Do not require network access in unit tests.

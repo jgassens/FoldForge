@@ -160,6 +160,7 @@ def _session_metadata(
         "job_name": spec.name,
         "source_job": str(source_job),
         "upload_json": str(session.upload_json),
+        "upload_json_absolute": str(session.upload_json.resolve()),
         "downloads_dir": str(session.downloads_dir),
         "events_jsonl": str(session.events_jsonl),
         "boundaries": [
@@ -167,6 +168,7 @@ def _session_metadata(
             "no automated login",
             "no automated upload or submission",
             "no scraping, polling, or hidden AlphaFold Server API calls",
+            "Carbonyl file upload controls may require explicit absolute-path entry",
         ],
     }
 

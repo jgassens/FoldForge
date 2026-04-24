@@ -191,8 +191,13 @@ def browser_command(
     command = build_carbonyl_command(executable, session)
     console.print(f"OK: prepared Carbonyl browser session in {session.session_dir}.")
     console.print(f"Upload JSON: {session.upload_json}")
+    console.print(f"Upload JSON absolute path: {session.upload_json.resolve()}")
     console.print(f"Debug bundle: {session.debug_dir}")
     console.print("Manual only: FoldForge will not upload, click, submit, scrape, or poll jobs.")
+    console.print(
+        "Carbonyl may not expose a usable native file picker; use the absolute path above "
+        "when a file path prompt or path-injection workflow is needed."
+    )
     if _should_warn_google_oauth(executable):
         console.print(
             "Google Sign-In may reject plain Carbonyl; try "
