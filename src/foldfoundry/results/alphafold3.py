@@ -231,6 +231,8 @@ def _read_json_mapping(path: Path) -> dict[str, Any]:
 def _optional_float(value: object) -> float | None:
     if value is None:
         return None
+    if isinstance(value, bool):
+        raise ResultParseError(f"expected a numeric confidence value, got {value!r}")
     if isinstance(value, int | float):
         return float(value)
     raise ResultParseError(f"expected a numeric confidence value, got {value!r}")

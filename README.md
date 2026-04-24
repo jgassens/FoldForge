@@ -205,9 +205,12 @@ Required checks:
 
 ```bash
 uv run pytest
+uv run pytest --cov=foldfoundry --cov-report=term-missing --cov-fail-under=85
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src
 ```
+
+GitHub Actions runs the same checks on Linux and macOS for Python 3.12, including the coverage gate and CLI smoke tests.
 
 No unit test should require network access, Docker, GPUs, model weights, databases, or live AlphaFold installation.

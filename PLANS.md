@@ -77,9 +77,22 @@ Add fixture-driven AlphaFold 3 result parsing and a `foldfoundry summarize RUN_D
 5. Add `foldfoundry summarize RUN_DIR` with deterministic text output and no network, subprocess, Docker, or AF3 execution.
 6. Add fake AF3 fixture directories and tests for successful parsing, missing required files, ranking order, top-ranked paths, and CLI output.
 
+## Slice 4 Objective
+
+Harden the current implementation with CI, coverage, parser edge-case tests, and architectural boundary tests before adding visualization.
+
+## Slice 4 Implementation Steps
+
+1. Add GitHub Actions for Linux and macOS on Python 3.12.
+2. Run tests with coverage in CI and require at least 85% total coverage.
+3. Keep focused local test runs fast by making coverage an explicit full-suite command rather than global pytest configuration.
+4. Add parser tests for malformed ranking CSVs, duplicate ranking files, missing sample directories, invalid JSON, invalid confidence types, and missing optional confidence JSON.
+5. Add a source-level boundary test that fails if product code imports subprocess, Docker SDKs, network clients, or remote LLM clients before those integration layers exist.
+
 ## Verification
 
 - `uv run pytest`
+- `uv run pytest --cov=foldfoundry --cov-report=term-missing --cov-fail-under=85`
 - `uv run ruff check .`
 - `uv run ruff format --check .`
 - `uv run mypy src`

@@ -1,5 +1,6 @@
 """Tests for AlphaFold 3 result parsing."""
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -61,3 +62,133 @@ def test_format_af3_summary_is_deterministic() -> None:
 def test_parse_af3_results_fails_without_ranking_scores() -> None:
     with pytest.raises(ResultParseError, match="missing"):
         parse_af3_results(AF3_OUTPUTS / "missing_ranking")
+
+
+def test_parse_af3_results_fails_with_duplicate_ranking_csvs(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "other_ranking_scores.csv").write_text(
+        "seed,sample,ranking_score\n1,0,0.1\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="expected one ranking scores CSV"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_empty_ranking_csv(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "minimal_ranking_scores.csv").write_text(
+        "seed,sample,ranking_score\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="ranking scores CSV is empty"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_missing_ranking_columns(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "minimal_ranking_scores.csv").write_text(
+        "seed,ranking_score\n1,0.5\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="missing columns sample"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_invalid_numeric_ranking_row(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "minimal_ranking_scores.csv").write_text(
+        "seed,sample,ranking_score\n1,not-a-sample,0.5\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="invalid numeric ranking row"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_missing_sample_directory(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    shutil.rmtree(run_dir / "seed-1_sample-0")
+
+    with pytest.raises(ResultParseError, match="missing sample directory"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_invalid_summary_json(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "seed-1_sample-0" / "minimal_seed-1_sample-0_summary_confidences.json").write_text(
+        "{",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="invalid JSON"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_non_object_summary_json(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "seed-1_sample-0" / "minimal_seed-1_sample-0_summary_confidences.json").write_text(
+        "[]",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="JSON document must be an object"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_boolean_numeric_metric(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "seed-1_sample-0" / "minimal_seed-1_sample-0_summary_confidences.json").write_text(
+        '{"ptm": true, "iptm": 0.2, "fraction_disordered": 0.0, "has_clash": false}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="expected a numeric confidence value"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_fails_with_non_list_atom_plddts(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "seed-1_sample-0" / "minimal_seed-1_sample-0_confidences.json").write_text(
+        '{"atom_plddts": 90.0}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match="atom_plddts must be a list"):
+        parse_af3_results(run_dir)
+
+
+def test_parse_af3_results_allows_missing_optional_confidence_json(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "seed-1_sample-0" / "minimal_seed-1_sample-0_confidences.json").unlink()
+
+    summary = parse_af3_results(run_dir)
+
+    assert summary.predictions[0].confidences_path is None
+    assert summary.predictions[0].mean_plddt is None
+    assert "\t-\t0.100\t0.200" in format_af3_summary(summary)
+
+
+def _write_minimal_af3_output(tmp_path: Path) -> Path:
+    run_dir = tmp_path / "minimal"
+    sample_dir = run_dir / "seed-1_sample-0"
+    sample_dir.mkdir(parents=True)
+    (run_dir / "minimal_ranking_scores.csv").write_text(
+        "seed,sample,ranking_score\n1,0,0.5\n",
+        encoding="utf-8",
+    )
+    (sample_dir / "minimal_seed-1_sample-0_summary_confidences.json").write_text(
+        '{"ptm": 0.1, "iptm": 0.2, "fraction_disordered": 0.0, "has_clash": false}',
+        encoding="utf-8",
+    )
+    (sample_dir / "minimal_seed-1_sample-0_confidences.json").write_text(
+        '{"atom_plddts": [80.0, 82.0]}',
+        encoding="utf-8",
+    )
+    (sample_dir / "minimal_seed-1_sample-0_model.cif").write_text(
+        "data_minimal\n#\n",
+        encoding="utf-8",
+    )
+    return run_dir
