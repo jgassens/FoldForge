@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")"
+export PATH="$HOME/.local/bin:$PATH"
+
+if [[ -x "./dist/foldforge" ]]; then
+  exec ./dist/foldforge "$@"
+fi
+
+if ! command -v uv >/dev/null 2>&1; then
+  echo "run-app: dist/foldforge was not found and uv is not on PATH." >&2
+  echo "run-app: build the executable with:" >&2
+  echo "run-app:   uv sync --group packaging" >&2
+  echo "run-app:   uv run pyinstaller packaging/foldforge.spec" >&2
+  echo "run-app: or add uv to PATH and use the development launcher." >&2
+  exit 127
+fi
+
+exec env PYTHONPATH=src uv run --no-sync foldforge "$@"

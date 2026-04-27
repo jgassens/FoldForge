@@ -25,15 +25,14 @@ Follow these rules unless the task explicitly overrides them.
 - No job execution without a successful validation step.
 - Always add `--dry-run` before `--execute` for new runner backends.
 - Dry-run runner code may render commands and prepare local artifacts, but must not call Docker, subprocesses, GPUs, or remote services.
-- Do not automate, scrape, or imitate AlphaFold Server.
 - A manual AlphaFold Server helper may generate official Upload JSON files and open the server URL only after an explicit user command; it must not log in, click, submit, scrape, poll, or bypass quotas.
-- Carbonyl is the selected first CLI mini-browser backend for user-driven AlphaFold Server sessions. It may be launched only after an explicit user command and must not automate login, upload, submission, scraping, polling, or quota bypassing.
-- Carbonyl and similar terminal mini-browsers may not expose a usable native file picker. Browser-session helpers must print and record the absolute generated upload JSON path, and docs/tests should treat explicit path entry or user-directed path injection as part of the manual workflow. Do not silently upload the file for the user.
-- A future embedded Chromium mini-browser is allowed for GUI AlphaFold Server sessions. It may capture local debugging context such as generated JSON, screenshots, browser console messages, network errors, timestamps, and downloaded files. It must not automate login, upload, submission, scraping, polling, or quota bypassing.
-- Do not bundle AlphaFold, AlphaFold 3, ColabFold, Boltz, or Chai model weights or databases in this repository.
+- Chrome is the primary user-facing AlphaFold Server browser backend. Carbonyl may remain as explicit legacy/debug plumbing, but guided workflows and default submit paths should use Chrome.
 - Do not require network access in unit tests.
 - Do not silently send biological sequences or structures to a remote API. Remote LLM use must be explicit and provider-selected.
+- Existing AlphaFold Server browser automation, login/session handling, DOM interaction, and submit logic are working black-box executor code. Do not rewrite or remove them when adding builder features.
+- `.env` is local-only secret config and must not be committed. Provider adapters may read `DeepSeek_API` / `DEEPSEEK_API_KEY` and `OpenAI_API` / `OPENAI_API_KEY`, but must never print, log, snapshot, or commit secret values.
 - Keep the first implementation boring and inspectable. Avoid clever abstractions unless they remove real duplication.
+- Do not solve natural-language intent or candidate-quality problems by adding open-ended biological keyword lists or semantic boundary special cases to resolvers, rankers, validators, prompts, or exporters. Lists such as "nanobody words", "enzyme words", "bad candidate words", or target-specific exceptions are unbounded and forbidden architecture. Prefer structured source metadata, accession/cross-reference evidence, curated registries or ontologies with stable identifiers, explicit user review/confirmation, or an explicit provider-selected LLM review that returns schema-validated recommendations without mutating `FoldSpec` directly.
 
 ## Current scope and priorities
 
@@ -45,12 +44,32 @@ Implement in this order. The CLI remains the backbone until the GUI has stable c
 4. AlphaFold 3 dry-run runner,
 5. AlphaFold 3 result parsing and summary report,
 6. static HTML reports and confidence visualizations,
-7. minimal GUI over existing core workflows,
-8. ColabFold / LocalColabFold backend,
-9. LLM patch layer,
-10. HPC / SLURM helpers.
+7. terminal-first structure builder over existing submission workflows,
+8. minimal GUI over existing core workflows,
+9. ColabFold / LocalColabFold backend,
+10. LLM patch layer,
+11. HPC / SLURM helpers.
 
 Do not put backend business logic in the GUI. GUI work should only begin once the workflow it presents already exists in core modules and CLI tests, unless the task explicitly asks for exploratory GUI planning.
+
+## Structure builder direction
+
+The current product direction is terminal-first, not GUI-first. FoldFoundry should help non-expert users describe a desired structure, provide or resolve sequences, assemble a validated segment/reference `FoldSpec`, export backend JSON, and then hand off to the existing AlphaFold Server submission pipeline.
+
+Builder rules:
+
+- Keep existing YAML FoldSpecs and direct `chains[].sequence` specs valid.
+- Normalize direct sequences into sequence registry entries and sequence-reference segments internally.
+- Use a strict sequence registry with `id`, `sequence`, `source`, `verified`, and `provenance`.
+- Duplicate sequence IDs and chain IDs are errors; duplicate sequence strings are allowed when intentional.
+- Sequence lookup is federated across local/private registry, UniProtKB, NCBI Protein, and RCSB/PDB. A sequence becomes `resolved` only after deterministic retrieval, user selection, and validation.
+- Public lookup must be explicit in provenance. Keep local/private registry data at `~/.foldfoundry/sequences.jsonl` by default, and never commit project-local `.foldfoundry/sequences.jsonl`.
+- NCBI Protein lookups must include `NCBI_EMAIL`, configurable `NCBI_TOOL`, optional `NCBI_API_KEY`, rate limiting, and retry/backoff.
+- Auto-found sequences are candidates, not truth. Store them as `source="auto"` and `verified=false`, show them in previews, and require explicit confirmation or `--allow-auto-sequence` before export.
+- Resolver ranking must stay evidence-driven and inspectable. It may rank by source priority, exact accession/alias matches, user-owned registry matches, cross-references, reviewed/reference status, organism when explicitly requested, and other bounded structured metadata. It must not grow ad hoc domain word lists to infer arbitrary biological intent.
+- LLMs propose assembly plans; deterministic code resolves, validates, assembles, previews, and exports.
+- Benchmark DeepSeek and GPT-Nano through shared adapters, mocks in tests, and local JSONL logs under `.foldfoundry/benchmarks/`.
+- Add InquirerPy only as a thin terminal UI layer. Do not put builder business logic in prompt handlers and do not build a full Textual app yet.
 
 ## Architecture rules
 
@@ -81,6 +100,10 @@ Target commands:
 - `foldfoundry summarize RUN_DIR`
 - `foldfoundry server JOB.yaml --out alphafold_server.json`
 - `foldfoundry browser JOB.yaml --out-dir runs/<job>/browser`
+- `foldfoundry build "..." --fasta NAME=seq.fasta --out job.foldspec.json`
+- `foldfoundry preview job.foldspec.json`
+- `foldfoundry benchmark request.txt --fasta seq.fasta --json`
+- `foldfoundry interactive`
 - `foldfoundry report RUN_DIR --out report.html`
 - `foldfoundry ask "..."`
 

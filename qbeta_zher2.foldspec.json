@@ -1,0 +1,515 @@
+{
+  "version": 1,
+  "name": "qbeta_coat_protein_fused_to_an",
+  "backend": "alphafold3",
+  "assembly": "fusion",
+  "seeds": [
+    1
+  ],
+  "entities": [
+    {
+      "id": "A",
+      "sequence": "MAKLETVTLGNIGKDGKQTLVLNPRGVNPTNGVASLSQAGAVPALEKRVTVSVSQPSRNRKNYKVQVKIQNPTACTANGSCDPSVTRQAYADVTFSFTQYSTDEERAFVRTELAALLASPLLIDAIDQLNPAYGGGGSGGGGSGGGGSMGSSHHHHHHLQVDNKFNKEMRNAYWEIALLPNLNNQQKRAFIRSLYDDPSQSANLLAEAKKLNDAQAPK",
+      "type": "protein"
+    }
+  ],
+  "run": {
+    "mode": "export_only",
+    "container_image": "alphafold3"
+  },
+  "sequence_registry": [
+    {
+      "id": "SEQ_P03615",
+      "sequence": "MAKLETVTLGNIGKDGKQTLVLNPRGVNPTNGVASLSQAGAVPALEKRVTVSVSQPSRNRKNYKVQVKIQNPTACTANGSCDPSVTRQAYADVTFSFTQYSTDEERAFVRTELAALLASPLLIDAIDQLNPAY",
+      "source": "resolved",
+      "verified": true,
+      "provenance": {
+        "resolver": "uniprot",
+        "query": "qbeta coat protein",
+        "source_url": "https://www.uniprot.org/uniprotkb/P03615/entry",
+        "score": null,
+        "accession": "P03615",
+        "display_name": "Capsid protein",
+        "description": "Capsid protein",
+        "organism": "Escherichia virus Qbeta",
+        "length": 133,
+        "reviewed": true,
+        "confidence": {
+          "reviewed_bonus": true,
+          "name_match": 0.3333333333333333
+        },
+        "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+        "candidate_id": "uniprot:P03615",
+        "evidence": [
+          {
+            "source": "uniprot",
+            "id": "P03615",
+            "candidate_id": "uniprot:P03615",
+            "source_candidate_id": "uniprot:P03615",
+            "source_rank": 1,
+            "accession": "P03615",
+            "name": "Capsid protein",
+            "url": "https://www.uniprot.org/uniprotkb/P03615/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Escherichia virus Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "1QBE",
+              "4L8H",
+              "5KIP",
+              "5VLY",
+              "5VLZ",
+              "7LGE",
+              "7LGF",
+              "7LGG",
+              "7LGH",
+              "7LHD"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "Q8LTE2",
+            "candidate_id": "uniprot:Q8LTE2",
+            "source_candidate_id": "uniprot:Q8LTE2",
+            "source_rank": 4,
+            "accession": "Q8LTE2",
+            "name": "Maturation protein A2",
+            "url": "https://www.uniprot.org/uniprotkb/Q8LTE2/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:dd1059f5431d6423aa7a73c67a1ec7eee4a3b1e89b671308b3bc2aef2777ca3b",
+            "organism": "Escherichia virus Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "5MNT",
+              "5VLZ",
+              "5VM7",
+              "7LHD"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1QBE_1",
+            "candidate_id": "rcsb:1QBE_1",
+            "source_candidate_id": "rcsb:1QBE_1",
+            "source_rank": 1,
+            "accession": "1QBE_1",
+            "name": "BACTERIOPHAGE Q BETA CAPSID",
+            "url": "https://www.rcsb.org/structure/1QBE",
+            "reviewed": null,
+            "sequence_hash": "sha256:c27ed9a2b5ab7678f8f2a227c84c66a45e998b916910d1427c522c6969ade084",
+            "organism": "Enterobacteria phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5VLY_1",
+            "candidate_id": "rcsb:5VLY_1",
+            "source_candidate_id": "rcsb:5VLY_1",
+            "source_rank": 3,
+            "accession": "5VLY_1",
+            "name": "Capsid protein",
+            "url": "https://www.rcsb.org/structure/5VLY",
+            "reviewed": null,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Escherichia phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5KIP_1",
+            "candidate_id": "rcsb:5KIP_1",
+            "source_candidate_id": "rcsb:5KIP_1",
+            "source_rank": 7,
+            "accession": "5KIP_1",
+            "name": "Coat protein",
+            "url": "https://www.rcsb.org/structure/5KIP",
+            "reviewed": null,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Enterobacteria phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          }
+        ],
+        "rrf_score": 0.1348246326913442,
+        "final_score": 0.46482463269134416,
+        "rank_explanation": [
+          "rrf=0.1348",
+          "reviewed UniProt evidence",
+          "query token overlap"
+        ],
+        "match_features": {
+          "partial": false,
+          "organism_match": false,
+          "exact_alias": false,
+          "fragment": false,
+          "suspicious_length": false,
+          "exact_accession": false,
+          "wrong_organism": false
+        },
+        "retrieved_at": "2026-04-26T20:49:09Z",
+        "query_variant": "qbeta coat protein",
+        "pdb_id": "1QBE",
+        "entity_id": "1",
+        "tax_id": "39803",
+        "cross_references": [
+          "1QBE",
+          "4L8H",
+          "5KIP",
+          "5VLY",
+          "5VLZ",
+          "7LGE",
+          "7LGF",
+          "7LGG",
+          "7LGH",
+          "7LHD"
+        ],
+        "merged_evidence": [
+          {
+            "source": "uniprot",
+            "id": "P03615",
+            "candidate_id": "uniprot:P03615",
+            "source_candidate_id": "uniprot:P03615",
+            "source_rank": 1,
+            "accession": "P03615",
+            "name": "Capsid protein",
+            "url": "https://www.uniprot.org/uniprotkb/P03615/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Escherichia virus Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "1QBE",
+              "4L8H",
+              "5KIP",
+              "5VLY",
+              "5VLZ",
+              "7LGE",
+              "7LGF",
+              "7LGG",
+              "7LGH",
+              "7LHD"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "Q8LTE2",
+            "candidate_id": "uniprot:Q8LTE2",
+            "source_candidate_id": "uniprot:Q8LTE2",
+            "source_rank": 4,
+            "accession": "Q8LTE2",
+            "name": "Maturation protein A2",
+            "url": "https://www.uniprot.org/uniprotkb/Q8LTE2/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:dd1059f5431d6423aa7a73c67a1ec7eee4a3b1e89b671308b3bc2aef2777ca3b",
+            "organism": "Escherichia virus Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "5MNT",
+              "5VLZ",
+              "5VM7",
+              "7LHD"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1QBE_1",
+            "candidate_id": "rcsb:1QBE_1",
+            "source_candidate_id": "rcsb:1QBE_1",
+            "source_rank": 1,
+            "accession": "1QBE_1",
+            "name": "BACTERIOPHAGE Q BETA CAPSID",
+            "url": "https://www.rcsb.org/structure/1QBE",
+            "reviewed": null,
+            "sequence_hash": "sha256:c27ed9a2b5ab7678f8f2a227c84c66a45e998b916910d1427c522c6969ade084",
+            "organism": "Enterobacteria phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5VLY_1",
+            "candidate_id": "rcsb:5VLY_1",
+            "source_candidate_id": "rcsb:5VLY_1",
+            "source_rank": 3,
+            "accession": "5VLY_1",
+            "name": "Capsid protein",
+            "url": "https://www.rcsb.org/structure/5VLY",
+            "reviewed": null,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Escherichia phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5KIP_1",
+            "candidate_id": "rcsb:5KIP_1",
+            "source_candidate_id": "rcsb:5KIP_1",
+            "source_rank": 7,
+            "accession": "5KIP_1",
+            "name": "Coat protein",
+            "url": "https://www.rcsb.org/structure/5KIP",
+            "reviewed": null,
+            "sequence_hash": "sha256:17cec3266af973fe1562a5344f81aafa3c56cf8b8e0c0c6dd2d0e08aefb45ce7",
+            "organism": "Enterobacteria phage Qbeta",
+            "tax_id": "39803",
+            "aliases": [],
+            "cross_references": [
+              "P03615"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SEQ_2KZI_1",
+      "sequence": "MGSSHHHHHHLQVDNKFNKEMRNAYWEIALLPNLNNQQKRAFIRSLYDDPSQSANLLAEAKKLNDAQAPK",
+      "source": "resolved",
+      "verified": true,
+      "provenance": {
+        "resolver": "rcsb",
+        "query": "anti her2 affibody",
+        "source_url": "https://www.rcsb.org/structure/2KZI",
+        "score": 1.0,
+        "accession": "2KZJ_A",
+        "display_name": "Engineered protein, ZHER2 Affibody",
+        "description": "Engineered protein, ZHER2 Affibody",
+        "organism": "Staphylococcus aureus",
+        "length": 70,
+        "reviewed": null,
+        "confidence": {
+          "rcsb_score": 1.0
+        },
+        "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+        "candidate_id": "rcsb:2KZI_1",
+        "evidence": [
+          {
+            "source": "rcsb",
+            "id": "2KZI_1",
+            "candidate_id": "rcsb:2KZI_1",
+            "source_candidate_id": "rcsb:2KZI_1",
+            "source_rank": 1,
+            "accession": "2KZI_1",
+            "name": "Engineered protein, ZHER2 Affibody",
+            "url": "https://www.rcsb.org/structure/2KZI",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "ncbi",
+            "id": "2KZJ_A",
+            "candidate_id": "ncbi:2KZJ_A",
+            "source_candidate_id": "ncbi:2KZJ_A",
+            "source_rank": 5,
+            "accession": "2KZJ_A",
+            "name": "Chain A, Engineered protein, ZHER2 Affibody",
+            "url": "https://www.ncbi.nlm.nih.gov/protein/2KZJ_A",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "ncbi",
+            "id": "2KZI_A",
+            "candidate_id": "ncbi:2KZI_A",
+            "source_candidate_id": "ncbi:2KZI_A",
+            "source_rank": 7,
+            "accession": "2KZI_A",
+            "name": "Chain A, Engineered protein, ZHER2 Affibody",
+            "url": "https://www.ncbi.nlm.nih.gov/protein/2KZI_A",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "rcsb",
+            "id": "2KZJ_1",
+            "candidate_id": "rcsb:2KZJ_1",
+            "source_candidate_id": "rcsb:2KZJ_1",
+            "source_rank": 3,
+            "accession": "2KZJ_1",
+            "name": "Engineered protein, ZHER2 Affibody",
+            "url": "https://www.rcsb.org/structure/2KZJ",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          }
+        ],
+        "rrf_score": 0.07870967626289378,
+        "final_score": 0.21870967626289378,
+        "rank_explanation": [
+          "rrf=0.0787",
+          "query token overlap"
+        ],
+        "match_features": {
+          "partial": false,
+          "organism_match": false,
+          "exact_alias": false,
+          "fragment": false,
+          "suspicious_length": false,
+          "exact_accession": false,
+          "wrong_organism": false
+        },
+        "retrieved_at": "2026-04-26T20:49:32Z",
+        "query_variant": "her2 affibody",
+        "pdb_id": "2KZI",
+        "entity_id": "1",
+        "tax_id": "1280",
+        "cross_references": [],
+        "uid": "302148594",
+        "reference_status": "genbank",
+        "merged_evidence": [
+          {
+            "source": "rcsb",
+            "id": "2KZI_1",
+            "candidate_id": "rcsb:2KZI_1",
+            "source_candidate_id": "rcsb:2KZI_1",
+            "source_rank": 1,
+            "accession": "2KZI_1",
+            "name": "Engineered protein, ZHER2 Affibody",
+            "url": "https://www.rcsb.org/structure/2KZI",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "ncbi",
+            "id": "2KZJ_A",
+            "candidate_id": "ncbi:2KZJ_A",
+            "source_candidate_id": "ncbi:2KZJ_A",
+            "source_rank": 5,
+            "accession": "2KZJ_A",
+            "name": "Chain A, Engineered protein, ZHER2 Affibody",
+            "url": "https://www.ncbi.nlm.nih.gov/protein/2KZJ_A",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "ncbi",
+            "id": "2KZI_A",
+            "candidate_id": "ncbi:2KZI_A",
+            "source_candidate_id": "ncbi:2KZI_A",
+            "source_rank": 7,
+            "accession": "2KZI_A",
+            "name": "Chain A, Engineered protein, ZHER2 Affibody",
+            "url": "https://www.ncbi.nlm.nih.gov/protein/2KZI_A",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          },
+          {
+            "source": "rcsb",
+            "id": "2KZJ_1",
+            "candidate_id": "rcsb:2KZJ_1",
+            "source_candidate_id": "rcsb:2KZJ_1",
+            "source_rank": 3,
+            "accession": "2KZJ_1",
+            "name": "Engineered protein, ZHER2 Affibody",
+            "url": "https://www.rcsb.org/structure/2KZJ",
+            "reviewed": null,
+            "sequence_hash": "sha256:11afd910c4ba705ba79f57e36efafc6b6339bb6eb085f3b3a86fda84f1c0b52d",
+            "organism": "Staphylococcus aureus",
+            "tax_id": "1280",
+            "aliases": [],
+            "cross_references": []
+          }
+        ]
+      }
+    }
+  ],
+  "chains": [
+    {
+      "id": "A",
+      "segments": [
+        {
+          "type": "resolved",
+          "ref": "SEQ_P03615"
+        },
+        {
+          "type": "linker",
+          "pattern": "GGGGSx3"
+        },
+        {
+          "type": "resolved",
+          "ref": "SEQ_2KZI_1"
+        }
+      ],
+      "type": "protein",
+      "metadata": {
+        "source": "user",
+        "user_provided": true
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "mode": "fusion",
+      "chain_ids": [
+        "A"
+      ],
+      "fused_chain_id": "A"
+    }
+  ],
+  "linkers": [
+    {
+      "id": "L1",
+      "sequence": "GGGGSGGGGSGGGGS",
+      "syntax": "GGGGSx3"
+    }
+  ],
+  "metadata": {
+    "source": "structure_builder",
+    "request": "qbeta coat protein fused to an anti-her2 affibody",
+    "warnings": []
+  },
+  "backend_hints": {
+    "preferred_export": "alphafoldserver"
+  },
+  "ambiguous": false,
+  "warnings": []
+}

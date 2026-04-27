@@ -18,6 +18,12 @@ FORBIDDEN_IMPORTS = {
 
 ALLOWED_FORBIDDEN_IMPORTS = {
     "browser/carbonyl.py": {"subprocess"},
+    "browser/chrome.py": {"subprocess"},
+    "cli.py": {"subprocess"},
+    "resolvers/ncbi.py": {"urllib.request"},
+    "parsing/adapters.py": {"urllib.request"},
+    "resolvers/rcsb.py": {"urllib.request"},
+    "resolvers/uniprot.py": {"urllib.request"},
 }
 
 

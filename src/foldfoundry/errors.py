@@ -22,6 +22,10 @@ class BrowserLaunchError(FoldFoundryError):
     """Raised when a user-operated browser session cannot be launched."""
 
 
+class BrowserAutomationError(FoldFoundryError):
+    """Raised when browser automation after manual login fails."""
+
+
 class ResultParseError(FoldFoundryError):
     """Raised when backend results cannot be parsed."""
 

@@ -9,6 +9,8 @@ description = "CLI-first workflow tooling for structure-prediction job specs and
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+  "InquirerPy>=0.3.4",
+  "playwright>=1.48",
   "pydantic>=2.7",
   "pyyaml>=6.0",
   "rich>=13.7",
@@ -16,7 +18,8 @@ dependencies = [
 ]
 
 [project.scripts]
-foldfoundry = "foldfoundry.cli:app"
+foldforge = "foldfoundry.launcher:main"
+foldfoundry = "foldfoundry.cli:main"
 
 [dependency-groups]
 dev = [
@@ -25,6 +28,9 @@ dev = [
   "pytest-cov>=6.0",
   "ruff>=0.5",
   "types-PyYAML>=6.0",
+]
+packaging = [
+  "pyinstaller>=6.6",
 ]
 
 [tool.setuptools]
@@ -36,6 +42,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = [
+  "live: opt-in tests that call public resolver APIs; require FOLDFOUNDRY_RUN_LIVE_TESTS=1",
+  "provider_live: opt-in tests that call model provider APIs; require FOLDFOUNDRY_RUN_PROVIDER_TESTS=1",
+]
 
 [tool.ruff]
 line-length = 100

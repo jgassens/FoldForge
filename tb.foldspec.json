@@ -1,0 +1,531 @@
+{
+  "version": 1,
+  "name": "esat_6_fusion_with_ag85b",
+  "backend": "alphafold3",
+  "assembly": "fusion",
+  "seeds": [
+    1
+  ],
+  "entities": [
+    {
+      "id": "A",
+      "sequence": "MTEQQWNFAGIEAAASAIQGNVTSIHSLLDEGKQSLTKLAAAWGGSGSEAYQGVQQKWDATATELNNALQNLARTISEAGQAMASTEGNVTGMFAGGGGSGGGGSGGGGSMTDVSRKIRAWGRRLMIGTAAAVVLPGLVGLAGGAATAGAFSRPGLPVEYLQVPSPSMGRDIKVQFQSGGNNSPAVYLLDGLRAQDDYNGWDINTPAFEWYYQSGLSIVMPVGGQSSFYSDWYSPACGKAGCQTYKWETFLTSELPQWLSANRAVKPTGSAAIGLSMAGSSAMILAAYHPQQFIYAGSLSALLDPSQGMGPSLIGLAMGDAGGYKAADMWGPSSDPAWERNDPTQQIPKLVANNTRLWVYCGNGTPNELGGANIPAEFLENFVRSSNLKFQDAYNAAGGHNAVFNFPPNGTHSWEYWGAQLNAMKGDLQSSLGAG",
+      "type": "protein"
+    }
+  ],
+  "run": {
+    "mode": "export_only",
+    "container_image": "alphafold3"
+  },
+  "sequence_registry": [
+    {
+      "id": "SEQ_P9WNK7",
+      "sequence": "MTEQQWNFAGIEAAASAIQGNVTSIHSLLDEGKQSLTKLAAAWGGSGSEAYQGVQQKWDATATELNNALQNLARTISEAGQAMASTEGNVTGMFA",
+      "source": "resolved",
+      "verified": true,
+      "provenance": {
+        "resolver": "uniprot",
+        "query": "ESAT 6",
+        "source_url": "https://www.uniprot.org/uniprotkb/P9WNK7/entry",
+        "score": null,
+        "accession": "P9WNK7",
+        "display_name": "6 kDa early secretory antigenic target",
+        "description": "6 kDa early secretory antigenic target",
+        "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+        "length": 95,
+        "reviewed": true,
+        "confidence": {
+          "reviewed_bonus": true,
+          "name_match": 0.5
+        },
+        "sequence_hash": "sha256:ba7bac725c4c04cfd8083c25c1e393757ab4fa629fd063546422225ca4c9e37f",
+        "candidate_id": "uniprot:P9WNK7",
+        "evidence": [
+          {
+            "source": "uniprot",
+            "id": "P9WNK7",
+            "candidate_id": "uniprot:P9WNK7",
+            "source_candidate_id": "uniprot:P9WNK7",
+            "source_rank": 1,
+            "accession": "P9WNK7",
+            "name": "6 kDa early secretory antigenic target",
+            "url": "https://www.uniprot.org/uniprotkb/P9WNK7/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:ba7bac725c4c04cfd8083c25c1e393757ab4fa629fd063546422225ca4c9e37f",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "esxA",
+              "Rv3875",
+              "MTV027.10",
+              "esaT6"
+            ],
+            "cross_references": [
+              "WP_003399963.1",
+              "YP_178023.1",
+              "1WA8",
+              "3FAV"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "P9WNK5",
+            "candidate_id": "uniprot:P9WNK5",
+            "source_candidate_id": "uniprot:P9WNK5",
+            "source_rank": 3,
+            "accession": "P9WNK5",
+            "name": "ESAT-6-like protein EsxB",
+            "url": "https://www.uniprot.org/uniprotkb/P9WNK5/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:ffa215e35c69ca7ece6cd5dc30f6c571bbf7b2c6376e644aa6fac8314f8e9279",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "esxB",
+              "Rv3874",
+              "MTV027.09",
+              "cfp10",
+              "lhp",
+              "mtsA10"
+            ],
+            "cross_references": [
+              "NP_218391.1",
+              "WP_003399940.1",
+              "1WA8",
+              "3FAV",
+              "6J19"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1WA8_2",
+            "candidate_id": "rcsb:1WA8_2",
+            "source_candidate_id": "rcsb:1WA8_2",
+            "source_rank": 2,
+            "accession": "1WA8_2",
+            "name": "6 KDA EARLY SECRETORY ANTIGENIC TARGET (ESAT-6)",
+            "url": "https://www.rcsb.org/structure/1WA8",
+            "reviewed": null,
+            "sequence_hash": "sha256:ba7bac725c4c04cfd8083c25c1e393757ab4fa629fd063546422225ca4c9e37f",
+            "organism": "MYCOBACTERIUM TUBERCULOSIS",
+            "tax_id": "83332",
+            "aliases": [],
+            "cross_references": [
+              "P9WNK7"
+            ]
+          }
+        ],
+        "rrf_score": 0.08872646537903016,
+        "final_score": 0.6187264653790302,
+        "rank_explanation": [
+          "rrf=0.0887",
+          "exact alias match",
+          "reviewed UniProt evidence",
+          "query token overlap"
+        ],
+        "match_features": {
+          "exact_accession": false,
+          "exact_alias": true,
+          "partial": false,
+          "suspicious_length": false,
+          "fragment": false,
+          "wrong_organism": false,
+          "organism_match": false
+        },
+        "retrieved_at": "2026-04-26T22:49:37Z",
+        "query_variant": "ESAT 6",
+        "pdb_id": "1WA8",
+        "entity_id": "2",
+        "tax_id": "83332",
+        "cross_references": [
+          "WP_003399963.1",
+          "YP_178023.1",
+          "1WA8",
+          "3FAV"
+        ],
+        "merged_evidence": [
+          {
+            "source": "uniprot",
+            "id": "P9WNK7",
+            "candidate_id": "uniprot:P9WNK7",
+            "source_candidate_id": "uniprot:P9WNK7",
+            "source_rank": 1,
+            "accession": "P9WNK7",
+            "name": "6 kDa early secretory antigenic target",
+            "url": "https://www.uniprot.org/uniprotkb/P9WNK7/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:ba7bac725c4c04cfd8083c25c1e393757ab4fa629fd063546422225ca4c9e37f",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "esxA",
+              "Rv3875",
+              "MTV027.10",
+              "esaT6"
+            ],
+            "cross_references": [
+              "WP_003399963.1",
+              "YP_178023.1",
+              "1WA8",
+              "3FAV"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "P9WNK5",
+            "candidate_id": "uniprot:P9WNK5",
+            "source_candidate_id": "uniprot:P9WNK5",
+            "source_rank": 3,
+            "accession": "P9WNK5",
+            "name": "ESAT-6-like protein EsxB",
+            "url": "https://www.uniprot.org/uniprotkb/P9WNK5/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:ffa215e35c69ca7ece6cd5dc30f6c571bbf7b2c6376e644aa6fac8314f8e9279",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "esxB",
+              "Rv3874",
+              "MTV027.09",
+              "cfp10",
+              "lhp",
+              "mtsA10"
+            ],
+            "cross_references": [
+              "NP_218391.1",
+              "WP_003399940.1",
+              "1WA8",
+              "3FAV",
+              "6J19"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1WA8_2",
+            "candidate_id": "rcsb:1WA8_2",
+            "source_candidate_id": "rcsb:1WA8_2",
+            "source_rank": 2,
+            "accession": "1WA8_2",
+            "name": "6 KDA EARLY SECRETORY ANTIGENIC TARGET (ESAT-6)",
+            "url": "https://www.rcsb.org/structure/1WA8",
+            "reviewed": null,
+            "sequence_hash": "sha256:ba7bac725c4c04cfd8083c25c1e393757ab4fa629fd063546422225ca4c9e37f",
+            "organism": "MYCOBACTERIUM TUBERCULOSIS",
+            "tax_id": "83332",
+            "aliases": [],
+            "cross_references": [
+              "P9WNK7"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SEQ_P0C2T2",
+      "sequence": "MTDVSRKIRAWGRRLMIGTAAAVVLPGLVGLAGGAATAGAFSRPGLPVEYLQVPSPSMGRDIKVQFQSGGNNSPAVYLLDGLRAQDDYNGWDINTPAFEWYYQSGLSIVMPVGGQSSFYSDWYSPACGKAGCQTYKWETFLTSELPQWLSANRAVKPTGSAAIGLSMAGSSAMILAAYHPQQFIYAGSLSALLDPSQGMGPSLIGLAMGDAGGYKAADMWGPSSDPAWERNDPTQQIPKLVANNTRLWVYCGNGTPNELGGANIPAEFLENFVRSSNLKFQDAYNAAGGHNAVFNFPPNGTHSWEYWGAQLNAMKGDLQSSLGAG",
+      "source": "resolved",
+      "verified": true,
+      "provenance": {
+        "resolver": "uniprot",
+        "query": "Ag85B",
+        "source_url": "https://www.uniprot.org/uniprotkb/P0C2T2/entry",
+        "score": null,
+        "accession": "P0C2T2",
+        "display_name": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+        "description": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+        "organism": "Mycobacterium bovis (strain ATCC BAA-935 / AF2122/97)",
+        "length": 325,
+        "reviewed": true,
+        "confidence": {
+          "reviewed_bonus": true,
+          "name_match": 1.0
+        },
+        "sequence_hash": "sha256:d48403e03aa03789bf0f697db166d65e5769a40b82ec8763577beb368848ec34",
+        "candidate_id": "uniprot:P0C2T2",
+        "evidence": [
+          {
+            "source": "uniprot",
+            "id": "P0C2T2",
+            "candidate_id": "uniprot:P0C2T2",
+            "source_candidate_id": "uniprot:P0C2T2",
+            "source_rank": 1,
+            "accession": "P0C2T2",
+            "name": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+            "url": "https://www.uniprot.org/uniprotkb/P0C2T2/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:d48403e03aa03789bf0f697db166d65e5769a40b82ec8763577beb368848ec34",
+            "organism": "Mycobacterium bovis (strain ATCC BAA-935 / AF2122/97)",
+            "tax_id": "233413",
+            "aliases": [
+              "fbpB",
+              "BQ2027_MB1918C"
+            ],
+            "cross_references": [
+              "WP_003409456.1"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "P9WQP1",
+            "candidate_id": "uniprot:P9WQP1",
+            "source_candidate_id": "uniprot:P9WQP1",
+            "source_rank": 2,
+            "accession": "P9WQP1",
+            "name": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+            "url": "https://www.uniprot.org/uniprotkb/P9WQP1/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:d48403e03aa03789bf0f697db166d65e5769a40b82ec8763577beb368848ec34",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "fbpB",
+              "Rv1886c",
+              "MTCY180.32"
+            ],
+            "cross_references": [
+              "NP_216402.1",
+              "WP_003409456.1",
+              "1F0N",
+              "1F0P",
+              "5TRZ",
+              "5TS1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1F0N_1",
+            "candidate_id": "rcsb:1F0N_1",
+            "source_candidate_id": "rcsb:1F0N_1",
+            "source_rank": 1,
+            "accession": "1F0N_1",
+            "name": "ANTIGEN 85B",
+            "url": "https://www.rcsb.org/structure/1F0N",
+            "reviewed": null,
+            "sequence_hash": "sha256:54875367f19c61b6c4e9c61115acf8c2a56a05e3930185ceb78e353cc7a287c3",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "1773",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1F0P_1",
+            "candidate_id": "rcsb:1F0P_1",
+            "source_candidate_id": "rcsb:1F0P_1",
+            "source_rank": 2,
+            "accession": "1F0P_1",
+            "name": "ANTIGEN 85-B",
+            "url": "https://www.rcsb.org/structure/1F0P",
+            "reviewed": null,
+            "sequence_hash": "sha256:54875367f19c61b6c4e9c61115acf8c2a56a05e3930185ceb78e353cc7a287c3",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "1773",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5TRZ_3",
+            "candidate_id": "rcsb:5TRZ_3",
+            "source_candidate_id": "rcsb:5TRZ_3",
+            "source_rank": 5,
+            "accession": "5TRZ_3",
+            "name": "Peptide (P9) of Mtb85B (Mycobacterium tuberculosis) YQSGLSIVM",
+            "url": "https://www.rcsb.org/structure/5TRZ",
+            "reviewed": null,
+            "sequence_hash": "sha256:ba44ebdc4a7f1598d3923dc27f441036ab7df1f2cff040615eaa831ae7e979e5",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "83332",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          }
+        ],
+        "rrf_score": 0.13690558516047674,
+        "final_score": 0.3869055851604767,
+        "rank_explanation": [
+          "rrf=0.1369",
+          "reviewed UniProt evidence",
+          "query token overlap",
+          "length caution"
+        ],
+        "match_features": {
+          "exact_accession": false,
+          "exact_alias": false,
+          "partial": false,
+          "suspicious_length": true,
+          "fragment": false,
+          "wrong_organism": false,
+          "organism_match": false
+        },
+        "retrieved_at": "2026-04-26T22:49:42Z",
+        "query_variant": "Ag85B",
+        "pdb_id": "1F0N",
+        "entity_id": "1",
+        "tax_id": "233413",
+        "cross_references": [
+          "WP_003409456.1"
+        ],
+        "merged_evidence": [
+          {
+            "source": "uniprot",
+            "id": "P0C2T2",
+            "candidate_id": "uniprot:P0C2T2",
+            "source_candidate_id": "uniprot:P0C2T2",
+            "source_rank": 1,
+            "accession": "P0C2T2",
+            "name": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+            "url": "https://www.uniprot.org/uniprotkb/P0C2T2/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:d48403e03aa03789bf0f697db166d65e5769a40b82ec8763577beb368848ec34",
+            "organism": "Mycobacterium bovis (strain ATCC BAA-935 / AF2122/97)",
+            "tax_id": "233413",
+            "aliases": [
+              "fbpB",
+              "BQ2027_MB1918C"
+            ],
+            "cross_references": [
+              "WP_003409456.1"
+            ]
+          },
+          {
+            "source": "uniprot",
+            "id": "P9WQP1",
+            "candidate_id": "uniprot:P9WQP1",
+            "source_candidate_id": "uniprot:P9WQP1",
+            "source_rank": 2,
+            "accession": "P9WQP1",
+            "name": "Diacylglycerol acyltransferase/mycolyltransferase Ag85B",
+            "url": "https://www.uniprot.org/uniprotkb/P9WQP1/entry",
+            "reviewed": true,
+            "sequence_hash": "sha256:d48403e03aa03789bf0f697db166d65e5769a40b82ec8763577beb368848ec34",
+            "organism": "Mycobacterium tuberculosis (strain ATCC 25618 / H37Rv)",
+            "tax_id": "83332",
+            "aliases": [
+              "fbpB",
+              "Rv1886c",
+              "MTCY180.32"
+            ],
+            "cross_references": [
+              "NP_216402.1",
+              "WP_003409456.1",
+              "1F0N",
+              "1F0P",
+              "5TRZ",
+              "5TS1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1F0N_1",
+            "candidate_id": "rcsb:1F0N_1",
+            "source_candidate_id": "rcsb:1F0N_1",
+            "source_rank": 1,
+            "accession": "1F0N_1",
+            "name": "ANTIGEN 85B",
+            "url": "https://www.rcsb.org/structure/1F0N",
+            "reviewed": null,
+            "sequence_hash": "sha256:54875367f19c61b6c4e9c61115acf8c2a56a05e3930185ceb78e353cc7a287c3",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "1773",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "1F0P_1",
+            "candidate_id": "rcsb:1F0P_1",
+            "source_candidate_id": "rcsb:1F0P_1",
+            "source_rank": 2,
+            "accession": "1F0P_1",
+            "name": "ANTIGEN 85-B",
+            "url": "https://www.rcsb.org/structure/1F0P",
+            "reviewed": null,
+            "sequence_hash": "sha256:54875367f19c61b6c4e9c61115acf8c2a56a05e3930185ceb78e353cc7a287c3",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "1773",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          },
+          {
+            "source": "rcsb",
+            "id": "5TRZ_3",
+            "candidate_id": "rcsb:5TRZ_3",
+            "source_candidate_id": "rcsb:5TRZ_3",
+            "source_rank": 5,
+            "accession": "5TRZ_3",
+            "name": "Peptide (P9) of Mtb85B (Mycobacterium tuberculosis) YQSGLSIVM",
+            "url": "https://www.rcsb.org/structure/5TRZ",
+            "reviewed": null,
+            "sequence_hash": "sha256:ba44ebdc4a7f1598d3923dc27f441036ab7df1f2cff040615eaa831ae7e979e5",
+            "organism": "Mycobacterium tuberculosis",
+            "tax_id": "83332",
+            "aliases": [],
+            "cross_references": [
+              "P9WQP1"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "chains": [
+    {
+      "id": "A",
+      "segments": [
+        {
+          "type": "resolved",
+          "ref": "SEQ_P9WNK7"
+        },
+        {
+          "type": "linker",
+          "pattern": "GGGGSx3"
+        },
+        {
+          "type": "resolved",
+          "ref": "SEQ_P0C2T2"
+        }
+      ],
+      "type": "protein",
+      "metadata": {
+        "source": "user",
+        "user_provided": true
+      }
+    }
+  ],
+  "relationships": [
+    {
+      "mode": "fusion",
+      "chain_ids": [
+        "A"
+      ],
+      "fused_chain_id": "A"
+    }
+  ],
+  "linkers": [
+    {
+      "id": "L1",
+      "sequence": "GGGGSGGGGSGGGGS",
+      "syntax": "GGGGSx3"
+    }
+  ],
+  "metadata": {
+    "source": "structure_builder",
+    "request": "ESAT-6 fusion with Ag85B",
+    "warnings": []
+  },
+  "backend_hints": {
+    "preferred_export": "alphafoldserver"
+  },
+  "ambiguous": false,
+  "warnings": []
+}

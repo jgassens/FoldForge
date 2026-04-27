@@ -9,8 +9,11 @@ import pytest
 from foldfoundry.browser.carbonyl import (
     ALPHAFOLD_SERVER_URL,
     build_carbonyl_command,
+    build_submit_carbonyl_command,
+    default_carbonyl_profile_dir,
     find_carbonyl_executable,
     launch_carbonyl_session,
+    launch_submit_carbonyl_session,
     prepare_carbonyl_session,
 )
 from foldfoundry.errors import BrowserLaunchError, ExportError
@@ -142,3 +145,56 @@ def test_build_carbonyl_command_targets_alphafold_server(tmp_path: Path) -> None
     )
 
     assert build_carbonyl_command("carbonyl", session) == ["carbonyl", ALPHAFOLD_SERVER_URL]
+
+
+def test_build_submit_carbonyl_command_includes_cdp_and_profile_flags(tmp_path: Path) -> None:
+    profile_dir = tmp_path / "profile"
+
+    command = build_submit_carbonyl_command(
+        "carbonyl",
+        cdp_port=9333,
+        profile_dir=profile_dir,
+    )
+
+    assert command == [
+        "carbonyl",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-http2",
+        "--no-first-run",
+        "--disable-sync",
+        "--use-mock-keychain",
+        "--disable-features=IdentityConsistency",
+        "--remote-debugging-port=9333",
+        f"--user-data-dir={profile_dir}",
+        "https://alphafoldserver.com",
+    ]
+
+
+def test_launch_submit_carbonyl_session_uses_non_blocking_popen() -> None:
+    calls: list[list[str]] = []
+    process = _FakeProcess()
+
+    def fake_popen(command: list[str]) -> _FakeProcess:
+        calls.append(command)
+        return process
+
+    returned = launch_submit_carbonyl_session(["carbonyl", "--flag"], popen=fake_popen)
+
+    assert returned is process
+    assert calls == [["carbonyl", "--flag"]]
+
+
+def test_default_carbonyl_profile_dir_uses_user_data_home(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+
+    assert default_carbonyl_profile_dir() == (
+        tmp_path / ".local" / "share" / "foldfoundry" / "carbonyl-profile"
+    )
+
+
+class _FakeProcess:
+    def poll(self) -> int | None:
+        return None

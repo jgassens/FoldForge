@@ -95,3 +95,155 @@ def test_dry_run_accepts_required_local_paths() -> None:
 
     assert spec.run.mode == "dry_run"
     assert spec.run.model_dir == "/models/af3"
+
+
+def test_segment_reference_spec_normalizes_to_entities() -> None:
+    spec = FoldSpec.model_validate(
+        {
+            "version": 1,
+            "name": "segment_job",
+            "assembly": "fusion",
+            "sequence_registry": [
+                {
+                    "id": "SEQ_1",
+                    "sequence": "MKT",
+                    "source": "user",
+                    "verified": True,
+                },
+                {
+                    "id": "SEQ_2",
+                    "sequence": "ACD",
+                    "source": "user",
+                    "verified": True,
+                },
+            ],
+            "chains": [
+                {
+                    "id": "A",
+                    "segments": [
+                        {"type": "user_sequence", "ref": "SEQ_1"},
+                        {"type": "linker", "pattern": "GGGGSx2"},
+                        {"type": "user_sequence", "ref": "SEQ_2"},
+                    ],
+                }
+            ],
+        }
+    )
+
+    assert spec.entities[0].sequence == "MKTGGGGSGGGGSACD"
+    assert spec.assembly == "fusion"
+    assert spec.chains[0].layout == "fusion"
+
+
+def test_mixed_segment_reference_spec_normalizes_each_chain_independently() -> None:
+    spec = FoldSpec.model_validate(
+        {
+            "version": 1,
+            "name": "mixed_segment_job",
+            "assembly": "fusion",
+            "sequence_registry": [
+                {"id": "SEQ_X", "sequence": "AAA", "source": "user", "verified": True},
+                {"id": "SEQ_Y", "sequence": "CCC", "source": "user", "verified": True},
+                {"id": "SEQ_M", "sequence": "DDD", "source": "user", "verified": True},
+                {"id": "SEQ_N", "sequence": "EEE", "source": "user", "verified": True},
+                {"id": "SEQ_CARGO", "sequence": "FFF", "source": "user", "verified": True},
+            ],
+            "chains": [
+                {
+                    "id": "A",
+                    "segments": [
+                        {"type": "user_sequence", "ref": "SEQ_X"},
+                        {"type": "linker", "pattern": "GGGGSx1"},
+                        {"type": "user_sequence", "ref": "SEQ_Y"},
+                    ],
+                },
+                {
+                    "id": "B",
+                    "segments": [
+                        {"type": "user_sequence", "ref": "SEQ_M"},
+                        {"type": "linker", "pattern": "GGGGSx2"},
+                        {"type": "user_sequence", "ref": "SEQ_N"},
+                    ],
+                },
+                {"id": "C", "segments": [{"type": "user_sequence", "ref": "SEQ_CARGO"}]},
+            ],
+        }
+    )
+
+    assert [entity.id for entity in spec.entities] == ["A", "B", "C"]
+    assert [entity.sequence for entity in spec.entities] == [
+        "AAAGGGGSCCC",
+        "DDDGGGGSGGGGSEEE",
+        "FFF",
+    ]
+    assert [chain.layout for chain in spec.chains] == [
+        "fusion",
+        "fusion",
+        "single_segment",
+    ]
+    assert [relationship.mode for relationship in spec.relationships] == [
+        "fusion",
+        "fusion",
+        "separate",
+    ]
+
+
+def test_direct_chain_sequence_normalizes_to_sequence_registry() -> None:
+    spec = FoldSpec.model_validate(
+        {
+            "name": "direct_chain",
+            "backend": "alphafold3",
+            "seeds": [1],
+            "run": {"mode": "export_only"},
+            "chains": [{"id": "A", "sequence": "MKT"}],
+        }
+    )
+
+    assert spec.sequence_registry[0].id == "SEQ_A"
+    assert spec.chains[0].segments[0].ref == "SEQ_A"
+    assert spec.entities[0].sequence == "MKT"
+
+
+def test_duplicate_sequence_ids_fail_but_duplicate_sequences_can_pass() -> None:
+    duplicate_id_data = {
+        "name": "bad_registry",
+        "sequence_registry": [
+            {"id": "SEQ_1", "sequence": "MKT", "source": "user", "verified": True},
+            {"id": "SEQ_1", "sequence": "ACD", "source": "user", "verified": True},
+        ],
+        "chains": [{"id": "A", "segments": [{"type": "user_sequence", "ref": "SEQ_1"}]}],
+    }
+
+    with pytest.raises(ValidationError, match="sequence IDs must be unique"):
+        FoldSpec.model_validate(duplicate_id_data)
+
+    duplicate_sequence_data = {
+        "name": "duplicate_sequences",
+        "sequence_registry": [
+            {"id": "SEQ_1", "sequence": "MKT", "source": "user", "verified": True},
+            {"id": "SEQ_2", "sequence": "MKT", "source": "user", "verified": True},
+        ],
+        "chains": [
+            {"id": "A", "segments": [{"type": "user_sequence", "ref": "SEQ_1"}]},
+            {"id": "B", "segments": [{"type": "user_sequence", "ref": "SEQ_2"}]},
+        ],
+    }
+
+    spec = FoldSpec.model_validate(duplicate_sequence_data)
+
+    assert [entity.sequence for entity in spec.entities] == ["MKT", "MKT"]
+
+
+def test_auto_sequence_must_be_unverified() -> None:
+    with pytest.raises(ValidationError, match="verified=false"):
+        FoldSpec.model_validate(
+            {
+                "name": "bad_auto",
+                "sequence_registry": [
+                    {"id": "SEQ_AUTO", "sequence": "MKT", "source": "auto", "verified": True}
+                ],
+                "chains": [
+                    {"id": "A", "segments": [{"type": "auto", "ref": "SEQ_AUTO"}]},
+                ],
+            }
+        )

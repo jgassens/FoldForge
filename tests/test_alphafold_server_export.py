@@ -81,3 +81,65 @@ def test_write_server_json_respects_force(tmp_path: Path) -> None:
     write_alphafold_server_json(spec, out, force=True)
 
     assert json.loads(out.read_text(encoding="utf-8"))[0]["dialect"] == "alphafoldserver"
+
+
+def test_server_json_rejects_unverified_auto_sequences_by_default() -> None:
+    spec = FoldSpec.model_validate(
+        {
+            "name": "auto_candidate",
+            "sequence_registry": [
+                {"id": "SEQ_AUTO", "sequence": "MKT", "source": "auto", "verified": False}
+            ],
+            "chains": [{"id": "A", "segments": [{"type": "auto", "ref": "SEQ_AUTO"}]}],
+        }
+    )
+
+    with pytest.raises(ExportError, match="unverified auto-found"):
+        to_alphafold_server_json(spec)
+
+    assert to_alphafold_server_json(spec, allow_auto_sequence=True)[0]["sequences"] == [
+        {"proteinChain": {"sequence": "MKT", "count": 1}}
+    ]
+
+
+def test_server_json_exports_multiple_fusion_chains_without_flattening() -> None:
+    spec = FoldSpec.model_validate(
+        {
+            "name": "multiple_fusions",
+            "assembly": "fusion",
+            "sequence_registry": [
+                {"id": "SEQ_X", "sequence": "AAA", "source": "user", "verified": True},
+                {"id": "SEQ_Y", "sequence": "CCC", "source": "user", "verified": True},
+                {"id": "SEQ_M", "sequence": "DDD", "source": "user", "verified": True},
+                {"id": "SEQ_N", "sequence": "EEE", "source": "user", "verified": True},
+                {"id": "SEQ_CARGO", "sequence": "FFF", "source": "user", "verified": True},
+            ],
+            "chains": [
+                {
+                    "id": "A",
+                    "segments": [
+                        {"type": "user_sequence", "ref": "SEQ_X"},
+                        {"type": "linker", "pattern": "GGGGSx1"},
+                        {"type": "user_sequence", "ref": "SEQ_Y"},
+                    ],
+                },
+                {
+                    "id": "B",
+                    "segments": [
+                        {"type": "user_sequence", "ref": "SEQ_M"},
+                        {"type": "linker", "pattern": "GGGGSx2"},
+                        {"type": "user_sequence", "ref": "SEQ_N"},
+                    ],
+                },
+                {"id": "C", "segments": [{"type": "user_sequence", "ref": "SEQ_CARGO"}]},
+            ],
+        }
+    )
+
+    payload = to_alphafold_server_json(spec)[0]
+
+    assert payload["sequences"] == [
+        {"proteinChain": {"sequence": "AAAGGGGSCCC", "count": 1}},
+        {"proteinChain": {"sequence": "DDDGGGGSGGGGSEEE", "count": 1}},
+        {"proteinChain": {"sequence": "FFF", "count": 1}},
+    ]

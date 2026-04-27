@@ -2,13 +2,15 @@
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from foldfoundry.backends.alphafold_server import (
     ALPHAFOLD_SERVER_URL,
@@ -21,6 +23,26 @@ CARBONYL_BROWSER_NAME = "carbonyl"
 UPLOAD_JSON_NAME = "alphafold_server.json"
 SESSION_JSON_NAME = "session.json"
 EVENTS_JSONL_NAME = "events.jsonl"
+SUBMIT_ALPHAFOLD_SERVER_URL = ALPHAFOLD_SERVER_URL.rstrip("/")
+
+
+class CarbonylProcess(Protocol):
+    """Small process interface used by non-blocking Carbonyl submit sessions."""
+
+    def poll(self) -> int | None:
+        """Return the process exit code when it has exited, otherwise None."""
+        ...
+
+
+@dataclass(frozen=True)
+class DetachedCarbonylProcess:
+    """Carbonyl process launched in another terminal window."""
+
+    description: str
+
+    def poll(self) -> int | None:
+        """Detached terminal launches cannot report Carbonyl's child status."""
+        return None
 
 
 @dataclass(frozen=True)
@@ -108,6 +130,46 @@ def build_carbonyl_command(executable: str, session: CarbonylSession) -> list[st
     return [executable, session.url]
 
 
+def default_carbonyl_profile_dir() -> Path:
+    """Return the persistent Carbonyl profile directory for FoldForge."""
+    return Path.home() / ".local" / "share" / "foldfoundry" / "carbonyl-profile"
+
+
+def build_submit_carbonyl_command(
+    executable: str,
+    *,
+    cdp_port: int,
+    profile_dir: Path,
+    url: str = SUBMIT_ALPHAFOLD_SERVER_URL,
+) -> list[str]:
+    """Build the Carbonyl command for an automated AlphaFold Server submit session."""
+    return [
+        executable,
+        "--disable-blink-features=AutomationControlled",
+        "--disable-http2",
+        "--no-first-run",
+        "--disable-sync",
+        "--use-mock-keychain",
+        "--disable-features=IdentityConsistency",
+        f"--remote-debugging-port={cdp_port}",
+        f"--user-data-dir={profile_dir}",
+        url,
+    ]
+
+
+def launch_submit_carbonyl_session(
+    command: Sequence[str],
+    *,
+    popen: Callable[[Sequence[str]], CarbonylProcess] | None = None,
+    terminal_window: bool = False,
+) -> CarbonylProcess:
+    """Launch Carbonyl for submit automation without blocking the caller."""
+    if terminal_window and popen is None and sys.platform == "darwin":
+        return _launch_in_macos_terminal(command)
+    launcher = popen or _default_popen
+    return launcher(command)
+
+
 def launch_carbonyl_session(
     session: CarbonylSession,
     *,
@@ -187,6 +249,31 @@ def _reset_event_log(path: Path) -> None:
         path.write_text("", encoding="utf-8")
     except OSError as exc:
         raise ExportError(f"{path}: could not reset browser session event log: {exc}") from exc
+
+
+def _default_popen(command: Sequence[str]) -> CarbonylProcess:
+    return subprocess.Popen(command)
+
+
+def _launch_in_macos_terminal(command: Sequence[str]) -> DetachedCarbonylProcess:
+    shell_command = shlex.join(command)
+    script = "\n".join(
+        [
+            'tell application "Terminal"',
+            "activate",
+            f"do script {json.dumps(shell_command)}",
+            "end tell",
+        ]
+    )
+    completed = subprocess.run(
+        ["osascript", "-e", script],
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or completed.stdout.strip() or "unknown osascript error"
+        raise BrowserLaunchError(f"could not open Carbonyl in Terminal.app: {detail}")
+    return DetachedCarbonylProcess("Terminal.app")
 
 
 def _utc_now() -> str:
