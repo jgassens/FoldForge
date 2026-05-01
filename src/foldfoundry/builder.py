@@ -15,7 +15,7 @@ DEFAULT_LINKER = "GGGGSx3"
 _LINKER_RE = re.compile(r"^(?P<motif>[A-Z]+)(?:X(?P<count>[1-9][0-9]*))?$")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BuildResult:
     """A constructed FoldSpec plus transparency warnings."""
 
@@ -24,7 +24,7 @@ class BuildResult:
     ambiguous: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BuilderSequence:
     """Sequence selected for builder assembly with provenance."""
 
@@ -219,6 +219,12 @@ def infer_sequence_queries(request: str) -> list[str]:
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(
+        r"\b(?:a\s+)?fusion\s+(?:to|with)\b",
+        ";",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
         r"\b(?:fuse|fused|link|linked|connect|connected|attach|attached|join|joined)\s+"
         r"(?:to|with)\b",
         ";",
@@ -342,21 +348,35 @@ def _builder_sequence(record: FastaRecord | BuilderSequence) -> BuilderSequence:
 
 
 def _sequence_registry_entries(inputs: list[BuilderSequence]) -> list[dict[str, Any]]:
-    return [
-        {
-            "id": _sequence_id(index, record.id),
-            "sequence": record.sequence,
-            "source": record.source,
-            "verified": record.verified,
-            "provenance": record.provenance
-            or {
-                "input": "fasta_or_inline",
-                "record_id": record.id,
-                "description": record.description,
-            },
-        }
-        for index, record in enumerate(inputs)
-    ]
+    used_ids: set[str] = set()
+    entries: list[dict[str, Any]] = []
+    for index, record in enumerate(inputs):
+        sequence_id = _unique_sequence_id(_sequence_id(index, record.id), used_ids)
+        entries.append(
+            {
+                "id": sequence_id,
+                "sequence": record.sequence,
+                "source": record.source,
+                "verified": record.verified,
+                "provenance": record.provenance
+                or {
+                    "input": "fasta_or_inline",
+                    "record_id": record.id,
+                    "description": record.description,
+                },
+            }
+        )
+    return entries
+
+
+def _unique_sequence_id(base: str, used_ids: set[str]) -> str:
+    candidate = base
+    suffix = 2
+    while candidate in used_ids:
+        candidate = f"{base}_{suffix}"
+        suffix += 1
+    used_ids.add(candidate)
+    return candidate
 
 
 def _segment_type(record: BuilderSequence) -> str:

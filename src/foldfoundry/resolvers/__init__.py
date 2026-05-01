@@ -26,15 +26,15 @@ from foldfoundry.resolvers.rcsb import RcsbResolver
 from foldfoundry.resolvers.uniprot import UniProtKBResolver
 
 __all__ = [
+    "BiologyReranker",
+    "CandidateMerger",
+    "CandidateNormalizer",
     "LocalSequenceRecord",
     "LocalSequenceRegistry",
     "LocalSequenceRegistryResolver",
     "MultiSourceResolver",
     "MultiSourceResult",
     "NcbiProteinResolver",
-    "BiologyReranker",
-    "CandidateMerger",
-    "CandidateNormalizer",
     "QueryPlanner",
     "RRFRanker",
     "RcsbResolver",

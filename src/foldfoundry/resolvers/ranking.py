@@ -20,7 +20,7 @@ SOURCE_WEIGHTS = {
 }
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class QueryPlan:
     """Planned source order for one user query."""
 

@@ -88,6 +88,33 @@ def test_duplicate_sequences_are_allowed_when_ids_are_distinct() -> None:
     assert [entity.sequence for entity in result.spec.entities] == ["MKT", "MKT"]
 
 
+def test_builder_uniquifies_duplicate_resolved_sequence_ids() -> None:
+    result = build_fold_spec(
+        "same accession twice",
+        [
+            BuilderSequence(
+                id="P04626",
+                description="HER2 first",
+                sequence="MKT",
+                source="resolved",
+                verified=True,
+            ),
+            BuilderSequence(
+                id="P04626",
+                description="HER2 second",
+                sequence="MKT",
+                source="resolved",
+                verified=True,
+            ),
+        ],
+    )
+
+    assert [entry.id for entry in result.spec.sequence_registry] == [
+        "SEQ_P04626",
+        "SEQ_P04626_2",
+    ]
+
+
 def test_resolved_sequences_keep_resolved_provenance() -> None:
     result = build_fold_spec(
         "qbeta coat protein fused to her2 nanobody",
@@ -135,4 +162,11 @@ def test_infer_sequence_queries_strips_fused_to_connector() -> None:
     assert infer_sequence_queries("qbeta coat protein fused to an anti-her2 antibody") == [
         "qbeta coat protein",
         "anti her2 antibody",
+    ]
+
+
+def test_infer_sequence_queries_strips_fusion_to_connector() -> None:
+    assert infer_sequence_queries("esat-6 fusion to qbeta coat protein") == [
+        "esat 6",
+        "qbeta coat protein",
     ]

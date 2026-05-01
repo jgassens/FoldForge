@@ -15,7 +15,7 @@ def default_registry_path() -> Path:
     return Path.home() / ".foldfoundry" / "sequences.jsonl"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LocalSequenceRecord:
     """One locally stored private sequence."""
 

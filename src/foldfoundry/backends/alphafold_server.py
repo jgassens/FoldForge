@@ -1,10 +1,10 @@
 """AlphaFold Server manual-submission export."""
 
-import json
 from pathlib import Path
 from typing import Any
 
 from foldfoundry.errors import ExportError
+from foldfoundry.io.json_io import write_json
 from foldfoundry.models import DnaEntity, FoldSpec, LigandEntity, ProteinEntity, RnaEntity
 
 ALPHAFOLD_SERVER_URL = "https://alphafoldserver.com/"
@@ -23,7 +23,7 @@ def to_alphafold_server_json(
     return [
         {
             "name": spec.name,
-            "modelSeeds": [str(seed) for seed in spec.seeds],
+            "modelSeeds": list(spec.seeds),
             "sequences": [_entity_to_server(entity) for entity in spec.entities],
             "dialect": SERVER_DIALECT,
             "version": SERVER_VERSION,
@@ -39,20 +39,8 @@ def write_alphafold_server_json(
     allow_auto_sequence: bool = False,
 ) -> None:
     """Write an AlphaFold Server JSON file for manual upload."""
-    if output_path.exists() and output_path.is_dir():
-        raise ExportError(f"{output_path}: --out must be a file path, not a directory")
-    if output_path.exists() and not force:
-        raise ExportError(f"{output_path}: file exists; pass --force to overwrite")
-
-    try:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        rendered = to_alphafold_server_json(spec, allow_auto_sequence=allow_auto_sequence)
-        output_path.write_text(
-            json.dumps(rendered, indent=2) + "\n",
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        raise ExportError(f"{output_path}: could not write export: {exc}") from exc
+    rendered = to_alphafold_server_json(spec, allow_auto_sequence=allow_auto_sequence)
+    write_json(rendered, output_path, force=force, error_label="could not write export")
 
 
 def _entity_to_server(

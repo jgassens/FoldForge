@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from foldfoundry.errors import ExportError, YamlLoadError
+from foldfoundry.errors import YamlLoadError
+from foldfoundry.io.json_io import write_json
 from foldfoundry.io.yaml_io import load_yaml
 from foldfoundry.models import FoldSpec
 
@@ -33,16 +34,9 @@ def load_fold_spec_json(path: Path) -> FoldSpec:
 
 def write_fold_spec_json(spec: FoldSpec, output_path: Path, *, force: bool = False) -> None:
     """Write a FoldSpec JSON document."""
-    if output_path.exists() and output_path.is_dir():
-        raise ExportError(f"{output_path}: --out must be a file path, not a directory")
-    if output_path.exists() and not force:
-        raise ExportError(f"{output_path}: file exists; pass --force to overwrite")
-
-    try:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(
-            json.dumps(spec.model_dump(mode="json", exclude_none=True), indent=2) + "\n",
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        raise ExportError(f"{output_path}: could not write FoldSpec: {exc}") from exc
+    write_json(
+        spec.model_dump(mode="json", exclude_none=True),
+        output_path,
+        force=force,
+        error_label="could not write FoldSpec",
+    )

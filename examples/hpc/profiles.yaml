@@ -1,0 +1,78 @@
+profiles:
+  coskunuzer-h100:
+    ssh_target: ganymede2
+    remote_work_root: /groups/<pi-name>/foldforge/runs
+    scratch_root: ~/scratch
+    partition: coskunuzer
+    nodes: 1
+    ntasks: 1
+    cpus_per_task: 8
+    memory: 64G
+    time: "08:00:00"
+    gres: gpu:nvidia_h100_nvl:1
+    gpu_type: nvidia_h100_nvl
+    requeue: false
+    modules:
+      - apptainer
+    container_runtime: apptainer
+    container_image: /groups/<pi-name>/containers/alphafold3.sif
+    apptainer_args:
+      - --nv
+    model_dir: /groups/<pi-name>/alphafold3/models
+    database_dir: /groups/<pi-name>/alphafold3/databases
+    af3_command:
+      - python
+      - /app/alphafold/run_alphafold.py
+
+  rotea-h100:
+    ssh_target: ganymede2
+    remote_work_root: /groups/<pi-name>/foldforge/runs
+    scratch_root: ~/scratch
+    partition: rotea
+    nodes: 1
+    ntasks: 1
+    cpus_per_task: 8
+    memory: 64G
+    time: "08:00:00"
+    gres: gpu:nvidia_h100_nvl:1
+    gpu_type: nvidia_h100_nvl
+    requeue: false
+    modules:
+      - apptainer
+    container_runtime: apptainer
+    container_image: /groups/<pi-name>/containers/alphafold3.sif
+    apptainer_args:
+      - --nv
+    model_dir: /groups/<pi-name>/alphafold3/models
+    database_dir: /groups/<pi-name>/alphafold3/databases
+    af3_command:
+      - python
+      - /app/alphafold/run_alphafold.py
+
+  gpu-preempt-h100:
+    ssh_target: ganymede2
+    remote_work_root: /groups/<pi-name>/foldforge/runs
+    scratch_root: ~/scratch
+    partition: gpu-preempt
+    nodes: 1
+    ntasks: 1
+    cpus_per_task: 8
+    memory: 64G
+    time: "08:00:00"
+    gres: gpu:nvidia_h100_nvl:1
+    gpu_type: nvidia_h100_nvl
+    requeue: false
+    preempt_policy_acknowledged: true
+    keep_scratch_on_failure: false
+    copy_partial_outputs_on_exit: true
+    modules:
+      - apptainer
+    container_runtime: apptainer
+    container_image: /groups/<pi-name>/containers/alphafold3.sif
+    apptainer_args:
+      - --nv
+    model_dir: /groups/<pi-name>/alphafold3/models
+    database_dir: /groups/<pi-name>/alphafold3/databases
+    af3_command:
+      - python
+      - /app/alphafold/run_alphafold.py

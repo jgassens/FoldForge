@@ -108,6 +108,17 @@ def test_parse_af3_results_fails_with_invalid_numeric_ranking_row(tmp_path: Path
         parse_af3_results(run_dir)
 
 
+def test_parse_af3_results_preserves_missing_ranking_cell_context(tmp_path: Path) -> None:
+    run_dir = _write_minimal_af3_output(tmp_path)
+    (run_dir / "minimal_ranking_scores.csv").write_text(
+        "seed,sample,ranking_score\n1,,0.5\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ResultParseError, match=r"minimal_ranking_scores\.csv:2: missing sample"):
+        parse_af3_results(run_dir)
+
+
 def test_parse_af3_results_fails_with_missing_sample_directory(tmp_path: Path) -> None:
     run_dir = _write_minimal_af3_output(tmp_path)
     shutil.rmtree(run_dir / "seed-1_sample-0")
@@ -145,7 +156,10 @@ def test_parse_af3_results_fails_with_boolean_numeric_metric(tmp_path: Path) -> 
         encoding="utf-8",
     )
 
-    with pytest.raises(ResultParseError, match="expected a numeric confidence value"):
+    with pytest.raises(
+        ResultParseError,
+        match=r"summary_confidences\.json: ptm: expected a numeric confidence value",
+    ):
         parse_af3_results(run_dir)
 
 
@@ -156,7 +170,10 @@ def test_parse_af3_results_fails_with_non_list_atom_plddts(tmp_path: Path) -> No
         encoding="utf-8",
     )
 
-    with pytest.raises(ResultParseError, match="atom_plddts must be a list"):
+    with pytest.raises(
+        ResultParseError,
+        match=r"confidences\.json: atom_plddts must be a list",
+    ):
         parse_af3_results(run_dir)
 
 

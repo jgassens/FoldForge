@@ -21,15 +21,19 @@ Follow these rules unless the task explicitly overrides them.
 
 - `FoldSpec` is the source of truth. Backend JSON, FASTA, CSV, or command lines are generated artifacts.
 - GUI code must never contain backend business logic.
+- The GUI is a thin Swift layer for humans. Keep it straightforward to port to
+  Windows by isolating platform UI from the cross-platform engine boundary; a
+  future Windows GUI should be able to call the same workflows without
+  reimplementing validation, export, runners, parsers, or submission handoff.
 - LLM code must never be the source of truth. It may propose a structured patch; deterministic validation decides whether the patch is valid.
 - No job execution without a successful validation step.
 - Always add `--dry-run` before `--execute` for new runner backends.
 - Dry-run runner code may render commands and prepare local artifacts, but must not call Docker, subprocesses, GPUs, or remote services.
 - A manual AlphaFold Server helper may generate official Upload JSON files and open the server URL only after an explicit user command; it must not log in, click, submit, scrape, poll, or bypass quotas.
-- Chrome is the primary user-facing AlphaFold Server browser backend. Carbonyl may remain as explicit legacy/debug plumbing, but guided workflows and default submit paths should use Chrome.
+- User-facing AlphaFold Server submit paths are manual upload handoffs: generate the official Upload JSON, print the absolute path and instructions, and let the user upload/review/submit in their own browser. Carbonyl and Chrome automation may remain as explicit legacy/debug plumbing, but guided workflows and default submit paths must not launch or automate browsers.
 - Do not require network access in unit tests.
 - Do not silently send biological sequences or structures to a remote API. Remote LLM use must be explicit and provider-selected.
-- Existing AlphaFold Server browser automation, login/session handling, DOM interaction, and submit logic are working black-box executor code. Do not rewrite or remove them when adding builder features.
+- Existing AlphaFold Server browser automation, login/session handling, DOM interaction, and submit logic are legacy/debug executor code. Do not put it back on the default or guided path without an explicit request and a reliable live validation story.
 - `.env` is local-only secret config and must not be committed. Provider adapters may read `DeepSeek_API` / `DEEPSEEK_API_KEY` and `OpenAI_API` / `OPENAI_API_KEY`, but must never print, log, snapshot, or commit secret values.
 - Keep the first implementation boring and inspectable. Avoid clever abstractions unless they remove real duplication.
 - Do not solve natural-language intent or candidate-quality problems by adding open-ended biological keyword lists or semantic boundary special cases to resolvers, rankers, validators, prompts, or exporters. Lists such as "nanobody words", "enzyme words", "bad candidate words", or target-specific exceptions are unbounded and forbidden architecture. Prefer structured source metadata, accession/cross-reference evidence, curated registries or ontologies with stable identifiers, explicit user review/confirmation, or an explicit provider-selected LLM review that returns schema-validated recommendations without mutating `FoldSpec` directly.
@@ -82,14 +86,18 @@ Use the following layering:
 - `src/foldfoundry/results/`: parse backend outputs into normalized summaries
 - `src/foldfoundry/reports/`: render HTML / Markdown summaries
 - `src/foldfoundry/llm/`: provider abstraction and structured patch generation
-- `src/foldfoundry/ui/`: GUI only; no backend logic and no subprocess logic here
+- `gui/macos/`: thin Swift/SwiftUI human GUI over CLI/core-equivalent workflows
+- `src/foldfoundry/ui/`: shared GUI-facing contracts only; no backend logic
 - `src/foldfoundry/cli.py`: user-facing commands that call the core modules
 
 Dependency direction must remain inward. UI and CLI may depend on core modules; core modules must not depend on UI.
 
 ## CLI and GUI requirements
 
-The CLI is the primary development and testing interface until the GUI ships. Every meaningful GUI workflow should be backed by a CLI-accessible core workflow so it can be tested without UI automation.
+The CLI is the primary automation and agent/bot interface. The GUI is the
+primary human interface. Every meaningful GUI workflow must be backed by a
+CLI-accessible core workflow so it can be tested without UI automation; no
+exceptions.
 
 Target commands:
 
@@ -118,6 +126,9 @@ The GUI must remain thin:
 - GUI code calls core modules rather than reimplementing validation, export, runner, parser, or report logic.
 - GUI state should serialize to or derive from `FoldSpec` and parsed result models.
 - GUI actions that prepare or run jobs must go through the same validation and dry-run/execute boundaries as the CLI.
+- SwiftUI views must not run backend logic directly. Put platform details
+  behind a tiny service boundary, and keep each visible action paired with its
+  equivalent `foldfoundry ...` command.
 
 ## LLM rules
 

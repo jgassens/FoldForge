@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LoginField:
     """A fillable field detected in a login form."""
 
@@ -14,7 +14,7 @@ class LoginField:
     autocomplete: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LoginFormCandidate:
     """A username/password pair that can be offered to the vault helper."""
 

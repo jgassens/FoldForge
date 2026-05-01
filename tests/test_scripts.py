@@ -24,10 +24,32 @@ def test_run_app_launches_foldforge() -> None:
     assert script.exists()
     assert os.access(script, os.X_OK)
     text = script.read_text(encoding="utf-8")
+    assert "./script/build_and_run.sh" in text
     assert "./dist/foldforge" in text
-    assert "uv run --no-sync foldforge" in text
+    assert "FOLDFORGE_USE_DIST" in text
+    assert "uv run --no-sync python -m foldfoundry.launcher" in text
     assert "PYTHONPATH=src" in text
     assert "foldfoundry.cli interactive" not in text
+
+
+def test_swift_gui_build_script_and_codex_run_action_are_declared() -> None:
+    script = ROOT / "script" / "build_and_run.sh"
+    environment = ROOT / ".codex" / "environments" / "environment.toml"
+
+    assert script.exists()
+    assert os.access(script, os.X_OK)
+    text = script.read_text(encoding="utf-8")
+    assert 'APP_NAME="FoldForge"' in text
+    assert "swift build --package-path" in text
+    assert "DEV_RUNTIME_DIR=" in text
+    assert "Library/Caches/FoldForge/dev-runtime" in text
+    assert 'uv sync --project "$DEV_RUNTIME_DIR"' in text
+    assert 'key == "NCBI_EMAIL" || key == "NCBI_TOOL"' in text
+    assert "repo-root.txt" in text
+    assert 'printf \'%s\\n\' "$DEV_RUNTIME_DIR" >"$APP_RESOURCES/repo-root.txt"' in text
+    assert "/usr/bin/open -n" in text
+    assert environment.exists()
+    assert 'command = "./script/build_and_run.sh"' in environment.read_text(encoding="utf-8")
 
 
 def test_foldforge_console_script_and_packaging_target_are_declared() -> None:
@@ -45,6 +67,10 @@ def test_foldforge_console_script_and_packaging_target_are_declared() -> None:
     assert entry.exists()
     assert spec.exists()
     assert "foldfoundry.launcher" in entry.read_text(encoding="utf-8")
+    assert 'if __name__ == "__main__"' in (ROOT / "src" / "foldfoundry" / "launcher.py").read_text(
+        encoding="utf-8"
+    )
+    assert (ROOT / "gui" / "macos" / "Package.swift").exists()
     spec_text = spec.read_text(encoding="utf-8")
     assert "foldforge_entry.py" in spec_text
     assert 'name="foldforge"' in spec_text

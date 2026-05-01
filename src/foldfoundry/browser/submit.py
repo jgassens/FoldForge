@@ -12,7 +12,6 @@ from typing import Any, Literal, Protocol
 
 from playwright.sync_api import (
     Browser,
-    BrowserContext,
     Page,
     Playwright,
     sync_playwright,
@@ -44,18 +43,22 @@ from foldfoundry.browser.chrome import (
     build_submit_chrome_command,
     default_chrome_executable,
     default_chrome_profile_dir,
+    default_chrome_profile_directory,
+    default_chrome_submit_profile_dir,
     launch_chrome_login_session,
 )
 from foldfoundry.errors import BrowserAutomationError, BrowserLaunchError, ExportError
 from foldfoundry.models import FoldSpec
 
 CARBONYL_BROWSER_NAME = "carbonyl"
+MANUAL_SUBMIT_BROWSER_NAME = "manual"
 SUBMIT_BROWSER_CHOICES = (CARBONYL_BROWSER_NAME, CHROME_BROWSER_NAME)
 DEFAULT_CDP_PORT = 9222
 DEFAULT_POLL_INTERVAL_SECONDS = 30.0
 DEFAULT_SUBMIT_TIMEOUT_HOURS = 8.0
 CDP_READY_ATTEMPTS = 10
 CDP_READY_DELAY_SECONDS = 0.5
+CDP_CONNECT_TIMEOUT_MS = 5_000.0
 AUTH_READY_TIMEOUT_SECONDS = 10.0
 AUTH_READY_POLL_SECONDS = 0.5
 MANUAL_LOGIN_WAIT_TIMEOUT_SECONDS = 30.0 * 60.0
@@ -124,7 +127,7 @@ names => {
 SubmitPageStatus = Literal["login_required", "upload_ready", "loading"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SubmitPageState:
     """Passive observation of the visible AlphaFold Server page."""
 
@@ -133,7 +136,7 @@ class SubmitPageState:
     url: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SubmitSession:
     """Prepared local state for an explicit AlphaFold Server submit command."""
 
@@ -153,9 +156,10 @@ class SubmitSession:
     browser_command: list[str]
     login_browser_command: list[str]
     login_prompt: str
+    login_uses_system_profile: bool = False
     launch_browser: bool = True
     chrome_executable: str | None = None
-    """Custom Chrome binary; ``None`` lets Playwright locate the installed Chrome."""
+    """Custom Chrome binary; ``None`` lets the Chrome helper locate the installed Chrome."""
 
     @property
     def carbonyl_command(self) -> list[str]:
@@ -163,7 +167,7 @@ class SubmitSession:
         return self.browser_command
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SubmitResult:
     """Result metadata from a completed submit automation run."""
 
@@ -174,7 +178,7 @@ class SubmitResult:
     final_status: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ExistingBrowserProcess:
     """Process sentinel for connect-only submit sessions."""
 
@@ -228,72 +232,27 @@ class PlaywrightSubmitAutomation:
         self._force = force
         self._playwright: Playwright | None = None
         self._browser: Browser | None = None
-        self._context: BrowserContext | None = None
         self._page: Page | None = None
         self._known_zips = _snapshot_zips([session.output_dir, session.downloads_dir])
 
     def connect(self, endpoint: str) -> None:
         """Connect to a browser and select the AlphaFold Server page.
 
-        For the Chrome backend in normal (non-connect-only) mode Playwright
-        launches Chrome directly via ``launch_persistent_context``, which
-        avoids the subprocess + CDP-over-TCP round-trip entirely.  For
-        Carbonyl and for Chrome ``--connect-only`` sessions Playwright
-        connects to an already-running browser over CDP as before.
+        FoldForge launches Chrome/Carbonyl outside Playwright so browser
+        authentication stays in the normal browser process. Playwright only
+        attaches to an already-running CDP endpoint for the visible upload flow.
         """
         self._playwright = sync_playwright().start()
-        if self._session.browser == CHROME_BROWSER_NAME and self._session.launch_browser:
-            self._launch_chrome_persistent_context()
-        else:
-            self._connect_over_cdp(endpoint)
-
-    def _launch_chrome_persistent_context(self) -> None:
-        """Launch Chrome via Playwright persistent context (owns the process)."""
-        assert self._playwright is not None
-        launch_kwargs: dict[str, Any] = {
-            "headless": False,
-            "args": [
-                "--no-first-run",
-                "--disable-session-crashed-bubble",
-            ],
-            # Suppress Playwright defaults that create visible Chrome warning bars.
-            "ignore_default_args": ["--enable-automation", "--no-sandbox"],
-            "chromium_sandbox": True,
-            "no_viewport": True,
-        }
-        if self._session.chrome_executable:
-            launch_kwargs["executable_path"] = self._session.chrome_executable
-        else:
-            launch_kwargs["channel"] = "chrome"
-        try:
-            context = self._playwright.chromium.launch_persistent_context(
-                str(self._session.profile_dir),
-                **launch_kwargs,
-            )
-        except PlaywrightError as exc:
-            self.close()
-            raise BrowserLaunchError(f"could not launch Chrome: {exc}") from exc
-        self._context = context
-        page = context.pages[0] if context.pages else context.new_page()
-        # Always navigate to the upload root so we start on a fresh job form,
-        # not whatever URL the profile last had open (e.g. an old results page).
-        try:
-            page.goto(self._session.url, wait_until="domcontentloaded", timeout=30_000)
-        except PlaywrightError as exc:
-            self.close()
-            raise BrowserAutomationError(f"could not navigate to AlphaFold Server: {exc}") from exc
-        self._page = page
-        append_submit_event(
-            self._session,
-            "chrome_persistent_context_launched",
-            {"url": page.url, "profile_dir": str(self._session.profile_dir)},
-        )
+        self._connect_over_cdp(endpoint)
 
     def _connect_over_cdp(self, endpoint: str) -> None:
         """Connect to an already-running browser over CDP."""
         assert self._playwright is not None
         try:
-            self._browser = self._playwright.chromium.connect_over_cdp(endpoint)
+            self._browser = self._playwright.chromium.connect_over_cdp(
+                endpoint,
+                timeout=CDP_CONNECT_TIMEOUT_MS,
+            )
             page = self._select_or_open_server_page()
         except PlaywrightError as exc:
             self.close()
@@ -484,10 +443,7 @@ class PlaywrightSubmitAutomation:
         raise BrowserAutomationError("could not find a downloaded AlphaFold Server results ZIP")
 
     def close(self) -> None:
-        """Stop the Playwright driver and any owned browser if they were started."""
-        if self._context is not None:
-            self._context.close()
-            self._context = None
+        """Stop the Playwright driver and close the attached browser if possible."""
         if self._browser is not None:
             self._browser.close()
             self._browser = None
@@ -774,11 +730,26 @@ def prepare_submit_session(
         profile_directory=profile_directory,
     )
 
-    submit_dir = output_dir or Path("runs") / spec.name / "submit"
+    submit_dir = _resolved_path(output_dir or Path("runs") / spec.name / "submit")
     upload_json = submit_dir / UPLOAD_JSON_NAME
     events_jsonl = submit_dir / EVENTS_JSONL_NAME
     downloads_dir = submit_dir / "downloads"
-    resolved_profile_dir = profile_dir or _default_profile_dir(normalized_browser)
+    explicit_profile_dir = profile_dir is not None
+    resolved_profile_dir = (
+        _resolved_path(profile_dir)
+        if profile_dir is not None
+        else _default_profile_dir(normalized_browser)
+    )
+    resolved_profile_directory = _resolve_profile_directory(
+        browser=normalized_browser,
+        profile_dir=resolved_profile_dir,
+        profile_directory=profile_directory,
+        explicit_profile_dir=explicit_profile_dir,
+    )
+    _reject_normal_chrome_profile_for_cdp(
+        browser=normalized_browser,
+        profile_dir=resolved_profile_dir,
+    )
 
     _prepare_submit_directories(
         submit_dir=submit_dir,
@@ -789,21 +760,21 @@ def prepare_submit_session(
     )
 
     write_alphafold_server_json(spec, upload_json, force=force)
-    endpoint = f"http://localhost:{cdp_port}"
+    endpoint = f"http://127.0.0.1:{cdp_port}"
     command = _build_submit_browser_command(
         browser=normalized_browser,
         carbonyl=carbonyl,
         chrome=chrome,
         cdp_port=cdp_port,
         profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_directory=resolved_profile_directory,
         connect_only=connect_only,
     )
     login_command = _build_login_browser_command(
         browser=normalized_browser,
         chrome=chrome,
-        profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_dir=resolved_profile_dir if normalized_browser == CHROME_BROWSER_NAME else None,
+        profile_directory=resolved_profile_directory,
         connect_only=connect_only,
     )
     session = SubmitSession(
@@ -813,7 +784,7 @@ def prepare_submit_session(
         events_jsonl=events_jsonl,
         downloads_dir=downloads_dir,
         profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_directory=resolved_profile_directory,
         browser=normalized_browser,
         url=ALPHAFOLD_SERVER_URL.rstrip("/"),
         cdp_port=cdp_port,
@@ -823,6 +794,7 @@ def prepare_submit_session(
         browser_command=command,
         login_browser_command=login_command,
         login_prompt=_login_prompt(normalized_browser),
+        login_uses_system_profile=False,
         launch_browser=not connect_only,
         chrome_executable=chrome if normalized_browser == CHROME_BROWSER_NAME else None,
     )
@@ -836,8 +808,48 @@ def prepare_submit_session(
             "upload_json": str(upload_json),
             "cdp_endpoint": endpoint,
             "profile_dir": str(resolved_profile_dir),
-            "profile_directory": profile_directory,
+            "profile_directory": resolved_profile_directory,
             "launch_browser": session.launch_browser,
+        },
+    )
+    return session
+
+
+def prepare_manual_submit_session(
+    spec: FoldSpec,
+    *,
+    source_job: Path,
+    output_dir: Path | None = None,
+    force: bool = False,
+) -> SubmitSession:
+    """Create local artifacts for manual AlphaFold Server upload."""
+    default_output = output_dir is None
+    submit_dir = _resolved_path(output_dir or default_manual_upload_dir())
+    upload_json = submit_dir / (
+        _manual_upload_json_name(spec.name) if default_output else UPLOAD_JSON_NAME
+    )
+    events_jsonl = submit_dir / EVENTS_JSONL_NAME
+
+    _prepare_manual_submit_directory(
+        submit_dir=submit_dir,
+        events_jsonl=events_jsonl,
+        force=force,
+    )
+    write_alphafold_server_json(spec, upload_json, force=force)
+
+    session = _manual_submit_session(
+        submit_dir=submit_dir,
+        job_name=spec.name,
+        upload_json=upload_json,
+        events_jsonl=events_jsonl,
+    )
+    append_submit_event(
+        session,
+        "manual_submit_session_prepared",
+        {
+            "job_name": spec.name,
+            "source_job": str(source_job),
+            "upload_json": str(upload_json),
         },
     )
     return session
@@ -869,11 +881,26 @@ def prepare_submit_json_session(
         profile_directory=profile_directory,
     )
 
-    submit_dir = output_dir or Path("runs") / job_name / "submit"
+    submit_dir = _resolved_path(output_dir or Path("runs") / job_name / "submit")
     upload_json = submit_dir / UPLOAD_JSON_NAME
     events_jsonl = submit_dir / EVENTS_JSONL_NAME
     downloads_dir = submit_dir / "downloads"
-    resolved_profile_dir = profile_dir or _default_profile_dir(normalized_browser)
+    explicit_profile_dir = profile_dir is not None
+    resolved_profile_dir = (
+        _resolved_path(profile_dir)
+        if profile_dir is not None
+        else _default_profile_dir(normalized_browser)
+    )
+    resolved_profile_directory = _resolve_profile_directory(
+        browser=normalized_browser,
+        profile_dir=resolved_profile_dir,
+        profile_directory=profile_directory,
+        explicit_profile_dir=explicit_profile_dir,
+    )
+    _reject_normal_chrome_profile_for_cdp(
+        browser=normalized_browser,
+        profile_dir=resolved_profile_dir,
+    )
 
     _prepare_submit_directories(
         submit_dir=submit_dir,
@@ -884,21 +911,21 @@ def prepare_submit_json_session(
     )
 
     _copy_upload_json(upload_json_source, upload_json, force=force)
-    endpoint = f"http://localhost:{cdp_port}"
+    endpoint = f"http://127.0.0.1:{cdp_port}"
     command = _build_submit_browser_command(
         browser=normalized_browser,
         carbonyl=carbonyl,
         chrome=chrome,
         cdp_port=cdp_port,
         profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_directory=resolved_profile_directory,
         connect_only=connect_only,
     )
     login_command = _build_login_browser_command(
         browser=normalized_browser,
         chrome=chrome,
-        profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_dir=resolved_profile_dir if normalized_browser == CHROME_BROWSER_NAME else None,
+        profile_directory=resolved_profile_directory,
         connect_only=connect_only,
     )
     session = SubmitSession(
@@ -908,7 +935,7 @@ def prepare_submit_json_session(
         events_jsonl=events_jsonl,
         downloads_dir=downloads_dir,
         profile_dir=resolved_profile_dir,
-        profile_directory=profile_directory,
+        profile_directory=resolved_profile_directory,
         browser=normalized_browser,
         url=ALPHAFOLD_SERVER_URL.rstrip("/"),
         cdp_port=cdp_port,
@@ -918,6 +945,7 @@ def prepare_submit_json_session(
         browser_command=command,
         login_browser_command=login_command,
         login_prompt=_login_prompt(normalized_browser),
+        login_uses_system_profile=False,
         launch_browser=not connect_only,
         chrome_executable=chrome if normalized_browser == CHROME_BROWSER_NAME else None,
     )
@@ -931,8 +959,49 @@ def prepare_submit_json_session(
             "upload_json": str(upload_json),
             "cdp_endpoint": endpoint,
             "profile_dir": str(resolved_profile_dir),
-            "profile_directory": profile_directory,
+            "profile_directory": resolved_profile_directory,
             "launch_browser": session.launch_browser,
+        },
+    )
+    return session
+
+
+def prepare_manual_submit_json_session(
+    upload_json_source: Path,
+    *,
+    output_dir: Path | None = None,
+    force: bool = False,
+) -> SubmitSession:
+    """Create local artifacts for manually submitting an existing upload JSON."""
+    payload = _load_alphafold_server_upload_json(upload_json_source)
+    job_name = _job_name_from_upload_json(payload, upload_json_source)
+    default_output = output_dir is None
+    submit_dir = _resolved_path(output_dir or default_manual_upload_dir())
+    upload_json = submit_dir / (
+        _manual_upload_json_name(job_name) if default_output else UPLOAD_JSON_NAME
+    )
+    events_jsonl = submit_dir / EVENTS_JSONL_NAME
+
+    _prepare_manual_submit_directory(
+        submit_dir=submit_dir,
+        events_jsonl=events_jsonl,
+        force=force,
+    )
+    _copy_upload_json(upload_json_source, upload_json, force=force)
+
+    session = _manual_submit_session(
+        submit_dir=submit_dir,
+        job_name=job_name,
+        upload_json=upload_json,
+        events_jsonl=events_jsonl,
+    )
+    append_submit_event(
+        session,
+        "manual_submit_json_session_prepared",
+        {
+            "job_name": job_name,
+            "source_json": str(upload_json_source),
+            "upload_json": str(upload_json),
         },
     )
     return session
@@ -944,6 +1013,7 @@ def run_submit_session(
     automation: SubmitAutomation,
     launcher: Callable[[Sequence[str]], CarbonylProcess] | None = None,
     login_launcher: Callable[[Sequence[str]], ChromeProcess] | None = None,
+    chrome_launcher: Callable[[Sequence[str]], ChromeProcess] | None = None,
     input_func: Callable[[str], str] = input,
     notify_func: Callable[[str], None] | None = print,
     sleep_func: Callable[[float], None] = time.sleep,
@@ -954,11 +1024,10 @@ def run_submit_session(
 
     Chrome backend (non-connect-only)
     ----------------------------------
-    Playwright launches Chrome via ``launch_persistent_context`` only after the
-    selected profile is already authenticated. If Google login is still needed,
-    FoldForge closes the Playwright-controlled browser, opens a normal Chrome
-    window without CDP/automation flags for user-operated sign-in, then reconnects
-    Playwright to the same profile after the user closes that login window.
+    FoldForge first opens a normal Chrome window without CDP/automation flags for
+    user-operated Google sign-in. Only after the user closes that normal window
+    does FoldForge launch native Chrome with CDP enabled against the same
+    already-authenticated profile for visible AlphaFold Server upload automation.
 
     Carbonyl backend
     ----------------
@@ -972,26 +1041,29 @@ def run_submit_session(
     the user started independently.
     """
     if session.browser == CHROME_BROWSER_NAME and session.launch_browser:
-        # Chrome: Playwright owns the process via launch_persistent_context.
-        # connect() launches the visible Chrome window, then we prompt the user to log in.
+        # Chrome: never let Playwright touch Google sign-in or own Chrome's
+        # profile process. Use native Chrome for both stages, and attach over
+        # CDP only after the user handoff is complete.
+        _run_normal_chrome_login(
+            session,
+            login_launcher=login_launcher,
+            input_func=input_func,
+        )
+        _launch_chrome_submit_browser(session, chrome_launcher=chrome_launcher)
         append_submit_event(
             session,
             "browser_launch_started",
-            {"browser": session.browser, "profile_dir": str(session.profile_dir)},
+            {"browser": session.browser, "command": session.browser_command},
         )
-        try:
-            automation.connect(session.cdp_endpoint)
-        except Exception as exc:
-            append_submit_event(session, "browser_launch_failed", {"error": str(exc)})
-            _close_automation(automation)
-            raise
-        _prepare_authenticated_chrome_session(
+        _connect_with_retries(
             session,
+            ExistingBrowserProcess(),
             automation,
-            login_launcher=login_launcher,
-            input_func=input_func,
-            notify_func=notify_func,
+            sleep_func=sleep_func,
+            attempts=cdp_attempts,
+            delay_seconds=cdp_delay_seconds,
         )
+        _wait_for_authenticated_chrome_page(session, automation, notify_func=notify_func)
     elif session.launch_browser:
         # Carbonyl: subprocess launch then manual CDP connect.
         browser_launcher = launcher or _default_submit_browser_launcher(session)
@@ -1031,8 +1103,13 @@ def run_submit_session(
         if session.browser == CHROME_BROWSER_NAME:
             _wait_for_chrome_upload_ready(session, automation, notify_func=notify_func)
 
+    upload_json = session.upload_json.resolve()
+    if not upload_json.is_file():
+        raise ExportError(f"{upload_json}: prepared AlphaFold Server JSON is missing")
+    append_submit_event(session, "upload_json_ready", {"path": str(upload_json)})
+
     try:
-        automation.upload_json(session.upload_json)
+        automation.upload_json(upload_json)
         automation.submit()
         status = automation.poll_until_done(
             session.poll_interval_seconds,
@@ -1177,12 +1254,10 @@ def _close_automation(automation: SubmitAutomation) -> None:
         close()
 
 
-def _prepare_authenticated_chrome_session(
+def _wait_for_authenticated_chrome_page(
     session: SubmitSession,
     automation: SubmitAutomation,
     *,
-    login_launcher: Callable[[Sequence[str]], ChromeProcess] | None,
-    input_func: Callable[[str], str],
     notify_func: Callable[[str], None] | None,
 ) -> None:
     if not automation.manual_login_required():
@@ -1191,34 +1266,12 @@ def _prepare_authenticated_chrome_session(
             "manual_login_wait_skipped",
             {"browser": session.browser},
         )
+        append_submit_event(
+            session,
+            "authenticated_chrome_ready",
+            {"browser": session.browser},
+        )
         return
-
-    append_submit_event(
-        session,
-        "normal_chrome_login_required",
-        {"browser": session.browser},
-    )
-    _close_automation(automation)
-    _run_normal_chrome_login(
-        session,
-        login_launcher=login_launcher,
-        input_func=input_func,
-    )
-
-    append_submit_event(
-        session,
-        "browser_relaunch_started",
-        {"browser": session.browser, "profile_dir": str(session.profile_dir)},
-    )
-    try:
-        automation.connect(session.cdp_endpoint)
-    except Exception as exc:
-        append_submit_event(session, "browser_relaunch_failed", {"error": str(exc)})
-        _close_automation(automation)
-        raise BrowserLaunchError(
-            "could not reopen Chrome automation after normal login; "
-            "make sure the normal Chrome login window is closed before pressing Enter"
-        ) from exc
 
     if notify_func is not None:
         notify_func("FoldForge is checking the authenticated AlphaFold Server page...")
@@ -1261,6 +1314,22 @@ def _run_normal_chrome_login(
         "normal_chrome_login_completed",
         {"browser": session.browser},
     )
+
+
+def _launch_chrome_submit_browser(
+    session: SubmitSession,
+    *,
+    chrome_launcher: Callable[[Sequence[str]], ChromeProcess] | None,
+) -> None:
+    if not session.browser_command:
+        raise BrowserLaunchError("Chrome submit browser command was not prepared")
+    launcher = chrome_launcher or launch_chrome_login_session
+    append_submit_event(
+        session,
+        "chrome_cdp_browser_started",
+        {"command": session.browser_command},
+    )
+    launcher(session.browser_command)
 
 
 def _wait_for_chrome_upload_ready(
@@ -1341,6 +1410,66 @@ def _prepare_submit_directories(
         _write_text(events_jsonl, "")
 
 
+def _prepare_manual_submit_directory(
+    *,
+    submit_dir: Path,
+    events_jsonl: Path,
+    force: bool,
+) -> None:
+    if submit_dir.exists() and not submit_dir.is_dir():
+        raise ExportError(f"{submit_dir}: submit output must be a directory")
+    if events_jsonl.exists() and not force:
+        raise ExportError(f"{events_jsonl}: file exists; pass --force to overwrite")
+
+    try:
+        submit_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ExportError(f"{submit_dir}: could not create submit session: {exc}") from exc
+
+    if force and events_jsonl.exists():
+        _write_text(events_jsonl, "")
+
+
+def default_manual_upload_dir() -> Path:
+    """Return the default user-visible folder for manual server uploads."""
+    return Path.home() / "Downloads"
+
+
+def _manual_upload_json_name(job_name: str) -> str:
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", job_name).strip("._-")
+    if not stem:
+        stem = "alphafold_server"
+    return f"{stem}.afserver.json"
+
+
+def _manual_submit_session(
+    *,
+    submit_dir: Path,
+    job_name: str,
+    upload_json: Path,
+    events_jsonl: Path,
+) -> SubmitSession:
+    return SubmitSession(
+        output_dir=submit_dir,
+        job_name=job_name,
+        upload_json=upload_json,
+        events_jsonl=events_jsonl,
+        downloads_dir=submit_dir,
+        profile_dir=submit_dir,
+        profile_directory=DEFAULT_CHROME_PROFILE_DIRECTORY,
+        browser=MANUAL_SUBMIT_BROWSER_NAME,
+        url=ALPHAFOLD_SERVER_URL.rstrip("/"),
+        cdp_port=0,
+        cdp_endpoint="",
+        timeout_seconds=0.0,
+        poll_interval_seconds=0.0,
+        browser_command=[],
+        login_browser_command=[],
+        login_prompt="",
+        launch_browser=False,
+    )
+
+
 def _load_alphafold_server_upload_json(path: Path) -> Any:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -1397,10 +1526,47 @@ def _copy_upload_json(source: Path, destination: Path, *, force: bool) -> None:
         raise ExportError(f"{destination}: could not copy AlphaFold Server JSON: {exc}") from exc
 
 
+def _resolved_path(path: Path) -> Path:
+    return path.expanduser().resolve()
+
+
+def _resolve_profile_directory(
+    *,
+    browser: str,
+    profile_dir: Path,
+    profile_directory: str,
+    explicit_profile_dir: bool,
+) -> str:
+    if (
+        browser == CHROME_BROWSER_NAME
+        and not explicit_profile_dir
+        and profile_directory == DEFAULT_CHROME_PROFILE_DIRECTORY
+    ):
+        return default_chrome_profile_directory(profile_dir)
+    return profile_directory
+
+
 def _default_profile_dir(browser: str) -> Path:
     if browser == CHROME_BROWSER_NAME:
-        return default_chrome_profile_dir()
+        return default_chrome_submit_profile_dir()
     return default_carbonyl_profile_dir()
+
+
+def _reject_normal_chrome_profile_for_cdp(*, browser: str, profile_dir: Path) -> None:
+    if browser != CHROME_BROWSER_NAME:
+        return
+    try:
+        normal_profile = default_chrome_profile_dir().expanduser().resolve()
+    except OSError:
+        normal_profile = default_chrome_profile_dir().expanduser()
+    if profile_dir != normal_profile:
+        return
+    raise ExportError(
+        "Chrome blocks remote debugging on the normal system profile, so FoldForge "
+        "cannot upload or submit through that profile. Use the default FoldForge "
+        "Chrome submit profile, or pass --profile with a separate Chrome user-data-dir "
+        "and log in to AlphaFold Server there once."
+    )
 
 
 def _build_submit_browser_command(
@@ -1415,7 +1581,7 @@ def _build_submit_browser_command(
 ) -> list[str]:
     if browser == CHROME_BROWSER_NAME:
         # Show the user an equivalent Chrome command for dry-run/connect-only
-        # diagnostics. Normal Chrome mode is still launched by Playwright.
+        # diagnostics. Normal Chrome mode launches this command directly.
         return build_submit_chrome_command(
             chrome or default_chrome_executable(),
             cdp_port=cdp_port,
@@ -1433,7 +1599,7 @@ def _build_login_browser_command(
     *,
     browser: str,
     chrome: str | None,
-    profile_dir: Path,
+    profile_dir: Path | None,
     profile_directory: str,
     connect_only: bool,
 ) -> list[str]:
@@ -1450,8 +1616,9 @@ def _build_login_browser_command(
 def _login_prompt(browser: str) -> str:
     if browser == CHROME_BROWSER_NAME:
         return (
-            "Log in to Google in the normal Chrome window. When AlphaFold Server "
-            "shows the Server page, quit that Chrome window and press Enter here..."
+            "Use the normal Chrome window to reach the AlphaFold Server page. "
+            "Log in to Google there if needed. When the Server page is open, "
+            "quit Chrome fully and press Enter here..."
         )
     return "Log in to Google in the Carbonyl window, then press Enter to continue..."
 

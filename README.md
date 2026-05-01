@@ -8,8 +8,8 @@ The product center is the deterministic core:
 
 - `FoldSpec` is the source of truth.
 - Backend JSON is generated output.
-- The CLI is the development and testing interface for the core.
-- The GUI will become the primary user-facing application once the core workflows are stable.
+- The CLI is the automation, agent, and testing interface for the core.
+- The GUI is the primary human-facing layer and must stay thin over the same workflows.
 - LLM patching remains an optional assistant layer, not the source of truth.
 
 ## Roadmap Strategy
@@ -19,42 +19,63 @@ FoldForge is being built from the inside out:
 1. **Deterministic core:** `FoldSpec`, validation, backend exports, runners, parsers, and reports.
 2. **CLI backbone:** commands that expose every workflow in a scriptable, testable form.
 3. **Visualization/report layer:** static reports and confidence plots generated from parsed results.
-4. **GUI application:** a thin visual workflow over the same core modules, with no backend logic hidden in UI code.
+4. **GUI application:** a thin Swift/SwiftUI workflow over the same core modules, with no backend logic hidden in UI code.
 5. **Optional assistant layer:** natural-language patch generation that proposes inspectable changes to `FoldSpec`.
 
-The CLI is not the final user experience. It is the scaffold that lets us move quickly without sacrificing correctness before the GUI arrives.
+The CLI is not the final human experience. It remains first-class for agents,
+bots, scripts, tests, and CI; every GUI operation must have an equivalent CLI
+workflow.
 
 ## Current Scope
 
 Implemented in this scaffold:
 
 - Python 3.12 package named `foldfoundry`
-- CLI command named `foldfoundry`
-- Guided terminal command named `foldforge`
+- Public app/CLI command named `foldforge`, with `foldfoundry` kept as the
+  Python package and backward-compatible CLI alias
+- Human GUI launcher named `foldforge`
+- Thin Swift/SwiftUI macOS GUI shell over CLI-equivalent workflows
 - PyInstaller packaging target for a macOS terminal executable at `dist/foldforge`
 - YAML validation for inline `FoldSpec` files
 - AlphaFold 3 export-only JSON
 - AlphaFold 3 local dry-run command preparation
 - AlphaFold 3 result parsing and `summarize`
-- AlphaFold Server upload JSON and explicit post-login Chrome browser submission
-  automation
+- AlphaFold Server upload JSON and manual browser submission instructions
 - Plain-language structure-builder inputs with FASTA ingestion, preview, fusion
   linkers, segment/reference FoldSpec normalization, and AlphaFold Server export
 - DeepSeek/GPT-Nano parser benchmarking through a shared adapter and scorer
 - Protein, DNA, RNA, ligand SMILES, and ligand CCD inputs
 - Golden fixture tests for deterministic export
+- G2 HPC bundle preparation, profile doctor checks, reviewed SLURM submission,
+  status, fetch, and cancel helpers
 
 Explicitly out of scope unless a command says otherwise:
 
 - job execution, Docker invocation, subprocesses, or network calls
-- GUI code, except for roadmap/design planning
-- GUI code and full Textual-style terminal apps
+- backend logic in GUI code
+- full Textual-style terminal apps
 - report rendering
 - SDF, MSA, template, modification, userCCD, and path-based non-FASTA inputs
 - AF3 multi-copy entity IDs
 - compatibility with AF3 JSON versions older than version 4
 
 ## Run The App
+
+For the human GUI in a source checkout:
+
+```bash
+./run-app
+```
+
+With no arguments, `run-app` builds and opens the native Swift FoldForge GUI.
+The GUI can search sequence sources from a plain-English description, build a
+FoldSpec, validate a FoldSpec, export AlphaFold Server Upload JSON, prepare the
+manual AlphaFold Server upload handoff, export AlphaFold 3 JSON, prepare an AF3
+dry-run command, and summarize AF3 output directories. In the build workflow,
+choosing AlphaFold Server writes a sibling `.afserver.json` Upload JSON before
+opening Chrome; the `.foldspec.json` file is FoldForge's local source file, not
+the server upload file. The detail pane always shows the matching
+`foldforge ...` command so the GUI stays paired to the scriptable surface.
 
 For a packaged terminal executable on macOS:
 
@@ -72,22 +93,26 @@ Advanced users can pass CLI arguments through the same executable:
 ./dist/foldforge export examples/simple_protein.yaml --backend alphafold3 --out input.json
 ```
 
-For development, use the same entry point without building the binary:
+For development CLI work, pass commands through `run-app` or use `foldforge`
+directly:
 
 ```bash
-uv run foldforge
+./run-app validate examples/simple_protein.yaml
+uv run foldforge validate examples/simple_protein.yaml
 ```
 
-For scriptable and advanced workflows, keep using the canonical package CLI:
+For scriptable and advanced workflows, `foldforge` is the public spelling. The
+older `foldfoundry` entry point remains available for compatibility:
 
 ```bash
-uv run foldfoundry --help
+uv run foldforge --help
+uv run foldforge validate examples/simple_protein.yaml
 uv run foldfoundry validate examples/simple_protein.yaml
 ```
 
 FoldForge keeps biological sequences local unless you explicitly choose a live
-provider, public resolver lookup, AlphaFold Server browser/session command, or
-other command documented as remote-facing.
+provider, public resolver lookup, manual AlphaFold Server handoff, or other
+command documented as remote-facing.
 
 ## FoldSpec YAML
 
@@ -159,6 +184,7 @@ Validate a job:
 
 ```bash
 foldfoundry validate examples/simple_protein.yaml
+foldfoundry --version
 ```
 
 Export AlphaFold 3 JSON:
@@ -180,6 +206,13 @@ foldfoundry build \
 foldfoundry preview her2_affibody.foldspec.json
 foldfoundry export her2_affibody.foldspec.json --backend alphafoldserver --out her2_affibody.afserver.json
 foldfoundry submit her2_affibody.afserver.json
+```
+
+To search the molecules inferred from a description before building:
+
+```bash
+foldfoundry resolve "qbeta coat protein fused to an anti-HER2 affibody" --infer-terms
+foldfoundry build "qbeta coat protein fused to an anti-HER2 affibody" --resolve --allow-defaults --out qbeta_zher2.foldspec.json
 ```
 
 The builder layer sits above the existing submission system. Existing direct
@@ -249,11 +282,11 @@ contextual help choices for assembly mode, fusion linkers, export backends, and
 browser/submission boundaries. The interactive prompts call the same services as
 the non-interactive CLI; tests target the core modules and scriptable commands.
 After a guided build writes a FoldSpec, the TUI stays in the job workflow and
-asks for the next action: submit to AlphaFold Server in Chrome, export AlphaFold
+asks for the next action: prepare AlphaFold Server upload JSON, export AlphaFold
 Server JSON, export AlphaFold 3 JSON, preview again, return to the main menu, or
 exit. A FoldSpec named `qbeta_zher2.foldspec.json` defaults to
-`qbeta_zher2.afserver.json` for AlphaFold Server and `qbeta_zher2.af3.json` for
-AlphaFold 3.
+`~/Downloads/qbeta_zher2.afserver.json` for AlphaFold Server and
+`qbeta_zher2.af3.json` next to the FoldSpec for AlphaFold 3.
 If the standalone sequence resolver is given a full structure description, it
 offers to resolve the inferred molecules separately or jump into the guided build
 with the same description.
@@ -270,6 +303,7 @@ domain-specific keyword rules.
 foldfoundry registry add "HER2 nanobody 27A05" --fasta nanobody.fasta --alias "anti HER2 binder"
 foldfoundry registry search "anti HER2 binder"
 foldfoundry resolve "anti HER2 nanobody" --sources local,uniprot,ncbi,rcsb --limit-per-source 5
+foldfoundry resolve "qbeta coat protein fused to an anti HER2 affibody" --infer-terms
 foldfoundry resolve "private binder" --local-only
 ```
 
@@ -359,15 +393,15 @@ access.
 Prepare an AlphaFold Server upload JSON file for manual web submission:
 
 ```bash
-foldfoundry server examples/server_toy_protein.yaml --out runs/toy_protein/alphafold_server.json --open
+foldfoundry server examples/server_toy_protein.yaml --open
 ```
 
 This writes `dialect: "alphafoldserver"` JSON for AlphaFold Server's Upload JSON flow and optionally opens [AlphaFold Server](https://alphafoldserver.com/) in your system browser. FoldForge does not log in, click through the site, scrape results, or submit jobs automatically from the export command. AlphaFold Server upload JSON supports the server's allowed CCD ligands; arbitrary SMILES ligands are rejected for this workflow.
 
-The old `foldfoundry browser` command remains as explicit Carbonyl debug plumbing
-for preparing upload JSON plus a local debug bundle. It is not the recommended
-AlphaFold Server workflow; guided submission and the default `submit` command use
-Chrome.
+The old `foldfoundry browser` command remains as explicit experimental Carbonyl
+debug plumbing for preparing upload JSON plus a local debug bundle. It is not
+the recommended AlphaFold Server workflow; guided submission and the default
+`submit` command use Chrome.
 
 ```bash
 foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser
@@ -379,7 +413,7 @@ If `foldfoundry` is not on your shell `PATH`, run it through the local project e
 python3 -m uv run --no-editable --reinstall-package foldfoundry foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser
 ```
 
-This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The `browser` command remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
+This writes the same AlphaFold Server upload JSON plus a local debug bundle under the session directory, then launches [Carbonyl](https://github.com/fathyb/carbonyl) at AlphaFold Server. The `browser` command is experimental and remains completely user-operated. Use `--dry-run` to prepare the files and print the Carbonyl command without launching a browser:
 
 ```bash
 foldfoundry browser examples/server_toy_protein.yaml --out-dir runs/toy_protein/browser --dry-run
@@ -390,7 +424,7 @@ native file picker in the terminal. The browser command prints both the relative
 and absolute upload JSON paths; use the absolute path if the browser asks for a
 file path or if a user-directed path-injection workflow is needed.
 
-Carbonyl is not bundled yet; install it separately or pass `--carbonyl /path/to/carbonyl`. Carbonyl is BSD-3-Clause licensed, so it is a reasonable candidate for future FoldForge release packaging with the required license notices.
+Carbonyl is not bundled; install it separately or pass `--carbonyl /path/to/carbonyl`.
 
 Google Sign-In may reject plain Carbonyl with a "browser or app may not be secure" warning. That is an OAuth policy limitation for nonstandard, embedded, headless, automation-capable, or text-based browsers, not a TLS problem. If you have `carbonyl-stealth`, pass it explicitly:
 
@@ -402,45 +436,30 @@ For a live server smoke test, stop after AlphaFold Server shows a green check fo
 `toy_protein` and enables `Submit job as draft`. That verifies the generated JSON
 is accepted without consuming quota or submitting a job.
 
-Submit an AlphaFold Server job after manual Google login:
+Prepare an AlphaFold Server upload JSON file with manual submission steps:
 
 ```bash
-foldfoundry submit examples/server_toy_protein.yaml --out-dir runs/toy_protein/submit
+foldfoundry submit examples/server_toy_protein.yaml
 ```
 
-`submit` is the explicit automation command. It generates `alphafold_server.json`,
-opens a browser for manual Google login, then automates the AlphaFold Server
-upload, submit, poll, and download.  FoldForge does not automate Google login,
-read credentials, interact with hidden AlphaFold Server APIs, or bypass quotas.
-The default backend is Chrome:
+`submit` writes the final server-bound JSON to `~/Downloads/<job>.afserver.json`
+by default, prints the absolute path, and gives the exact manual AlphaFold
+Server steps. It does not open Chrome, automate Google login, upload files,
+click submit, poll results, download files, interact with hidden AlphaFold
+Server APIs, or bypass quotas.
 
 ```bash
 foldfoundry submit examples/simple_protein.yaml --out-dir /tmp/test --dry-run
 ```
 
-FoldForge uses a two-stage Chrome flow. If the selected profile already has an
-AlphaFold Server session, FoldForge opens it for visible upload automation. If
-Google login is required, FoldForge first opens a normal Chrome window with no
-CDP, Playwright, or automation flags so you can authenticate the profile safely:
+Typical manual handoff:
 
-```bash
-mkdir -p "$HOME/chromium-profiles/foldfoundry"
-
-PYTHONPATH=src uv run --no-sync python -m foldfoundry.cli submit \
-  examples/server_toy_protein.yaml \
-  --browser chrome \
-  --profile "$HOME/chromium-profiles/foldfoundry" \
-  --out-dir /tmp/foldfoundry-live-submit \
-  --force
-```
-
-If the normal login window appears, log in and complete 2FA there. Once
-AlphaFold Server shows the Server page, quit that Chrome window and press Enter
-in the terminal; FoldForge then reopens the same profile for visible upload,
-submit, poll, and download automation. FoldForge launches that normal login
-window with extensions disabled so local browser extensions are not injected into
-AlphaFold Server or Google sign-in. Later runs reuse the same `--profile` so the
-session persists.
+1. Run `foldfoundry submit ...`.
+2. Open AlphaFold Server in your normal browser.
+3. Sign in with Google if needed.
+4. Choose the AlphaFold Server Upload JSON action.
+5. Select the printed `.afserver.json` file in Downloads, or paste its absolute path.
+6. Review the draft and submit manually.
 
 For local development and packaged runs, `run-app` is the only repo-root launch
 shortcut:
@@ -449,85 +468,115 @@ shortcut:
 ./run-app
 ```
 
-With no arguments it opens the guided FoldForge terminal workflow. If
-`dist/foldforge` exists, the script runs that packaged executable; otherwise it
-falls back to `uv run foldforge` for development. Pass any advanced CLI command
-after `./run-app`:
+With no arguments it opens the Swift GUI. If `uv` is available, argument-bearing
+commands run against the current source checkout so local fixes are not hidden
+behind a stale packaged executable. To test the packaged executable explicitly,
+run `FOLDFORGE_USE_DIST=1 ./run-app validate examples/simple_protein.yaml`. Pass
+any advanced CLI command after `./run-app`:
 
 ```bash
 ./run-app --help
-./run-app submit examples/server_toy_protein.yaml \
-  --profile "$HOME/chromium-profiles/foldfoundry" \
-  --out-dir /tmp/foldfoundry-live-submit \
-  --force
+./run-app submit examples/server_toy_protein.yaml --force
 ./run-app submit-json /path/to/alphafold_server.json --dry-run
 ```
 
-If Chrome is already running with the same profile and you want FoldForge to
-attach to it rather than open a new window, use `--connect-only`.  This mode
-connects over CDP, so `--port` must match the `--remote-debugging-port` Chrome
-was started with:
-
-```bash
-./run-app submit \
-  examples/server_toy_protein.yaml \
-  --browser chrome \
-  --profile "$HOME/chromium-profiles/foldfoundry" \
-  --connect-only \
-  --port 9222 \
-  --out-dir /tmp/foldfoundry-live-submit \
-  --force
-```
-
-The browser profile directory is sensitive session state. It can contain Google
-cookies, auth tokens, local storage, browser history, and cached page data. Keep
-it outside the repository, never commit it, and do not share it in bug reports.
-FoldForge defaults to profiles outside the checkout:
-`~/.local/share/foldfoundry/chrome-profile/` for Chrome. If you pass `--profile`,
-prefer an absolute path under your home directory, such as
-`$HOME/chromium-profiles/foldfoundry`, rather than a repo-relative path. The
-project `.gitignore` also includes defensive browser-profile patterns in case a
-local profile is accidentally created inside the checkout. Do not run two Chrome
-instances against the same profile at the same time.
-
 Useful submit options:
 
-- `--browser chrome` uses Playwright's persistent context to launch Chrome directly and is the default.
-- `--browser carbonyl` uses the legacy Carbonyl terminal browser over CDP for explicit debugging.
-- `--port 9333` changes the CDP port; relevant for `--connect-only` and legacy Carbonyl sessions.
-- `--timeout-hours 12` extends or shortens result polling.
+- `--out-dir PATH` chooses a directory for `alphafold_server.json` and
+  `events.jsonl`. Without it, FoldForge writes `<job>.afserver.json` and
+  `events.jsonl` in `~/Downloads`.
 - `--force` overwrites existing generated submit artifacts and ZIP conflicts.
-- `--carbonyl /path/to/carbonyl` selects a Carbonyl binary.
-- `--chrome /path/to/chrome` selects a Chrome binary (default: Playwright locates the installed Chrome automatically).
-- `--profile PATH` selects the persistent browser user-data-dir.
-- `--connect-only` attaches to an already-running browser over CDP without launching a new one.
+- `--dry-run` is accepted for compatibility; submit already prepares files only.
+- Browser automation flags such as `--browser`, `--chrome`, `--port`,
+  `--profile`, `--connect-only`, and `--timeout-hours` are accepted for old
+  scripts but ignored in manual submit mode.
 
 Manual acceptance test requiring a Google account and network:
 
 ```bash
 PYTHONPATH=src uv run --no-sync python -m foldfoundry.cli submit \
   examples/server_toy_protein.yaml \
-  --browser chrome \
-  --profile "$HOME/chromium-profiles/foldfoundry" \
-  --out-dir /tmp/live-test \
   --force
 ```
 
-Log in to Google in the Chrome window, allow AlphaFold Server to run, and verify
-a results ZIP appears in `/tmp/live-test/`. If `examples/simple_protein.yaml` is
-rejected by the live server for being too small, use `examples/server_toy_protein.yaml`.
+Open AlphaFold Server yourself, upload the printed file from `~/Downloads`, and
+stop after AlphaFold Server accepts the JSON and shows a draft preview if you do
+not want to consume quota. If `examples/simple_protein.yaml` is rejected by the
+live server for being too small, use `examples/server_toy_protein.yaml`.
 
-For `foldfoundry export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
+For `foldforge export`, the CLI `--backend` value must match the YAML `backend`. It validates intent but never overrides `FoldSpec`.
 
-For `foldfoundry run`, the YAML `backend` remains `alphafold3`; `--backend alphafold3-local` selects the local runner preview. The command requires `--dry-run` and never executes Docker or AlphaFold.
+For `foldforge run`, the YAML `backend` remains `alphafold3`; `--backend alphafold3-local` selects the local runner preview. The command requires `--dry-run` and never executes Docker or AlphaFold.
 
-For `foldfoundry summarize`, the input is an existing local AF3 output directory. It only reads files and never runs AlphaFold.
+For `foldforge summarize`, the input is an existing local AF3 output directory. It only reads files and never runs AlphaFold.
 
-For `foldfoundry server`, the input is a validated local `FoldSpec`; the command writes a JSON draft for manual upload and never transmits biological data itself.
+For `foldforge server`, the input is a validated local `FoldSpec`; the command writes a JSON draft for manual upload and never transmits biological data itself.
 
-For `foldfoundry browser`, the input is a validated local `FoldSpec`; the legacy command writes a browser session directory and launches Carbonyl only after an explicit user command. FoldForge does not upload or submit anything automatically in this mode.
+For `foldforge browser`, the input is a validated local `FoldSpec`; the legacy command writes a browser session directory and launches Carbonyl only after an explicit user command. FoldForge does not upload or submit anything automatically in this mode.
 
-For `foldfoundry submit`, the input is a validated local `FoldSpec`; the command writes a submit directory and, after manual Google login, automates only the visible AlphaFold Server upload, submit, poll, and download flow.
+For `foldforge submit`, the input is a validated local `FoldSpec` or existing AlphaFold Server JSON; the command writes a submit directory and prints manual upload instructions. It never launches a browser or transmits biological data itself.
+
+For `foldforge hpc prepare`, the input is a validated local `FoldSpec`; the
+command writes a hashed review bundle and does not SSH, rsync, run subprocesses,
+contact G2, or execute AlphaFold. `foldforge hpc submit` accepts only the
+prepared `slurm_plan.json`, verifies hashes, transfers that exact bundle, and
+runs `sbatch --parsable`.
+
+## G2 HPC Submission
+
+FoldForge's G2 workflow is explicit: prepare locally, run doctor against the
+cluster, review the generated bundle, then submit that exact bundle.
+
+```bash
+foldforge hpc list-profiles
+foldforge hpc inspect coskunuzer-h100
+foldforge hpc prepare examples/simple_protein.yaml --backend alphafold3 --profile coskunuzer-h100 --out-dir runs/simple_protein/g2
+foldforge hpc doctor --profile coskunuzer-h100
+foldforge hpc submit runs/simple_protein/g2/slurm_plan.json
+foldforge hpc status runs/simple_protein/g2/slurm_submission.json
+foldforge hpc fetch runs/simple_protein/g2/slurm_submission.json --out-dir runs/simple_protein/g2/results
+foldforge hpc cancel runs/simple_protein/g2/slurm_submission.json
+```
+
+Profiles load from `~/.foldforge/hpc-profiles.yaml`; set
+`FOLDFORGE_HPC_PROFILE_PATH` to use another file. Example profiles live in
+`examples/hpc/profiles.yaml` and cover `coskunuzer-h100`, `rotea-h100`, and
+`gpu-preempt-h100`. Replace `/groups/<pi-name>` placeholders before preparing
+or running doctor.
+
+Recommended AF3 resources on G2 are one task on one H100 NVL:
+`nodes: 1`, `ntasks: 1`, `cpus_per_task: 8`, `memory: 64G`,
+`time: "08:00:00"`, `gres: gpu:nvidia_h100_nvl:1`, and `requeue: false`.
+FoldForge rejects `cpus_per_gpu` in this first HPC slice; AF3 uses
+`cpus_per_task` for the one-process-per-GPU shape.
+
+Persistent files should live under `/groups/<pi-name>/foldforge/runs`.
+Per-job scratch I/O uses `~/scratch`; AF3 model weights, databases, and the
+container image stay under `/groups/<pi-name>/...` and are bind-mounted
+read-only into Apptainer. The generated `job.sbatch` copies only per-job input,
+outputs, and logs, and never rsyncs model or database directories.
+
+Configure SSH through `~/.ssh/config` and keep the target name configurable:
+
+```sshconfig
+Host ganymede2
+  HostName ganymede2.utdallas.edu
+  User <NetID>
+
+# Some CIRC docs show this hostname instead:
+# HostName ganymede2.circ.utdallas.edu
+```
+
+G2 access requires the UTD campus network, CometNet, wired campus, or UTD VPN.
+Users who prefer a browser-based cluster entry point can use Open OnDemand at
+`https://g2-ood.circ.utdallas.edu/`; FoldForge does not need to implement that
+path to prepare reviewed bundles.
+
+References: [UTD Ganymede2](https://hpc.utdallas.edu/systems-resources/ganymede2/),
+[CIRC Ganymede2](https://docs.circ.utdallas.edu/user-guide/systems/Ganymede2.html),
+[Slurm sbatch](https://slurm.schedmd.com/sbatch.html),
+[Slurm squeue](https://slurm.schedmd.com/squeue.html), and
+[Apptainer GPU support](https://apptainer.org/docs/user/1.0/gpu.html).
 
 ## AlphaFold Server Mini-Browser Direction
 
@@ -540,10 +589,9 @@ The CLI now supports a Carbonyl-powered mini-browser session, and the GUI should
 - capture optional screenshots and downloaded result zips when the user asks
 - associate downloads with the originating `FoldSpec`
 
-The `submit` command is the separate direct user action that may click visible
-upload/submission controls and poll visible result state after manual login. No
-FoldForge command may automate Google login, bypass quotas, scrape hidden APIs,
-or upload biological data without an explicit user command.
+The `submit` command is a manual handoff helper: it prepares the Upload JSON,
+prints the exact local file path, and stops. No FoldForge command may automate
+Google login, bypass quotas, scrape hidden APIs, or upload biological data.
 
 Output behavior:
 
@@ -606,6 +654,10 @@ non-editable install mode can force the local package to rebuild:
 uv run --no-editable --reinstall-package foldfoundry foldfoundry --help
 ```
 
+This path has been tested with uv 0.11.7. If an older uv does not support
+`--no-editable` or `--reinstall-package`, upgrade uv before using this exact
+workaround.
+
 For local development, use the normal console command after syncing the project:
 
 ```bash
@@ -643,6 +695,8 @@ uv run ruff format --check .
 uv run mypy src
 ```
 
-GitHub Actions runs the same checks on Linux and macOS for Python 3.12, including the coverage gate and CLI smoke tests.
+GitHub Actions runs the same checks on Linux and macOS for Python 3.12, 3.13,
+and 3.14, including the coverage gate and CLI smoke tests. Ruff and mypy still
+target Python 3.12 because it is the declared minimum supported runtime.
 
 No unit test should require network access, Docker, GPUs, model weights, databases, or live AlphaFold installation.

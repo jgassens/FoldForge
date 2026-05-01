@@ -20,7 +20,7 @@ PROVIDER_TIMEOUT_SECONDS = 20.0
 PROVIDER_MAX_RETRIES = 1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ParseContext:
     """Context available to parser model adapters."""
 
@@ -28,7 +28,7 @@ class ParseContext:
     allow_auto_sequence: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ModelParseResult:
     """Structured output from one parser model adapter."""
 

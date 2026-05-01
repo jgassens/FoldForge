@@ -8,7 +8,7 @@ from foldfoundry.errors import YamlLoadError
 PROTEIN_ALPHABET = frozenset("ACDEFGHIKLMNPQRSTVWYX")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FastaRecord:
     """One parsed FASTA sequence record."""
 

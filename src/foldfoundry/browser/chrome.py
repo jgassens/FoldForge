@@ -1,5 +1,6 @@
 """Chrome helpers for AlphaFold Server submit automation."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -16,6 +17,12 @@ CHROME_BROWSER_NAME = "chrome"
 DEFAULT_CHROME_PROFILE_DIRECTORY = "Default"
 SUBMIT_ALPHAFOLD_SERVER_URL = ALPHAFOLD_SERVER_URL.rstrip("/")
 MACOS_GOOGLE_CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+FOLDFOUNDRY_CHROME_PROFILE_RELATIVE = Path(
+    ".local",
+    "share",
+    "foldfoundry",
+    "chrome-submit-profile",
+)
 
 
 class ChromeProcess(Protocol):
@@ -26,7 +33,7 @@ class ChromeProcess(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DetachedChromeProcess:
     """Normal Chrome launch delegated to macOS Launch Services."""
 
@@ -38,8 +45,51 @@ class DetachedChromeProcess:
 
 
 def default_chrome_profile_dir() -> Path:
-    """Return the persistent Chrome profile directory for FoldForge submit sessions."""
-    return Path.home() / ".local" / "share" / "foldfoundry" / "chrome-profile"
+    """Return Chrome's normal user-data directory for the current platform."""
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Google" / "Chrome"
+    if sys.platform.startswith("linux"):
+        return Path.home() / ".config" / "google-chrome"
+    if sys.platform == "win32":
+        return Path.home() / "AppData" / "Local" / "Google" / "Chrome" / "User Data"
+    return Path.home() / ".config" / "google-chrome"
+
+
+def default_chrome_submit_profile_dir() -> Path:
+    """Return FoldForge's persistent Chrome submit profile directory.
+
+    Modern Chrome disables remote debugging against the normal user-data
+    directory. Submit automation therefore uses an isolated persistent profile
+    that the user can log in to once and then reuse.
+    """
+    return Path.home() / FOLDFOUNDRY_CHROME_PROFILE_RELATIVE
+
+
+def default_chrome_profile_directory(
+    user_data_dir: Path | None = None,
+) -> str:
+    """Return Chrome's last active profile directory, falling back to Default."""
+    local_state = (user_data_dir or default_chrome_profile_dir()) / "Local State"
+    try:
+        payload = json.loads(local_state.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return DEFAULT_CHROME_PROFILE_DIRECTORY
+
+    profile = payload.get("profile")
+    if not isinstance(profile, dict):
+        return DEFAULT_CHROME_PROFILE_DIRECTORY
+
+    last_active = profile.get("last_active_profiles")
+    if isinstance(last_active, list):
+        for value in last_active:
+            if isinstance(value, str) and value:
+                return value
+
+    last_used = profile.get("last_used")
+    if isinstance(last_used, str) and last_used:
+        return last_used
+
+    return DEFAULT_CHROME_PROFILE_DIRECTORY
 
 
 def default_chrome_executable() -> str:
@@ -92,15 +142,17 @@ def build_submit_chrome_command(
 ) -> list[str]:
     """Build a Chrome command for a connect-only AlphaFold Server submit session.
 
-    This command is provided to the user when ``--connect-only`` is active so
-    they know how to start Chrome with the correct profile and CDP port.
-    FoldForge does not launch this command itself in connect-only mode.
+    Normal submit mode launches this command after the manual login handoff.
+    Connect-only mode prints the same command as a diagnostic hint for a
+    user-owned Chrome launch.
     """
     return [
         executable,
         f"--user-data-dir={profile_dir}",
         f"--profile-directory={profile_directory}",
         f"--remote-debugging-port={cdp_port}",
+        "--remote-debugging-address=127.0.0.1",
+        "--remote-allow-origins=*",
         "--no-first-run",
         "--disable-extensions",
         "--disable-session-crashed-bubble",
@@ -111,7 +163,7 @@ def build_submit_chrome_command(
 def build_chrome_login_command(
     executable: str,
     *,
-    profile_dir: Path,
+    profile_dir: Path | None,
     profile_directory: str = DEFAULT_CHROME_PROFILE_DIRECTORY,
     url: str = SUBMIT_ALPHAFOLD_SERVER_URL,
 ) -> list[str]:
@@ -121,15 +173,21 @@ def build_chrome_login_command(
     It exists only to let the user authenticate the selected persistent Chrome
     profile before FoldForge later opens that profile for submit automation.
     """
-    return [
-        executable,
-        f"--user-data-dir={profile_dir}",
-        f"--profile-directory={profile_directory}",
-        "--no-first-run",
-        "--disable-extensions",
-        "--disable-session-crashed-bubble",
-        url,
-    ]
+    command = [executable]
+    if profile_dir is not None:
+        command.extend(
+            [
+                f"--user-data-dir={profile_dir}",
+                f"--profile-directory={profile_directory}",
+                "--no-first-run",
+                "--disable-extensions",
+                "--disable-session-crashed-bubble",
+            ]
+        )
+    elif profile_directory != DEFAULT_CHROME_PROFILE_DIRECTORY:
+        command.append(f"--profile-directory={profile_directory}")
+    command.append(url)
+    return command
 
 
 def launch_chrome_login_session(
@@ -164,6 +222,18 @@ def _is_default_macos_chrome(executable: str) -> bool:
     return Path(executable) == MACOS_GOOGLE_CHROME
 
 
-def _launch_macos_chrome_login(command: Sequence[str]) -> DetachedChromeProcess:
-    subprocess.Popen(["open", "-na", "Google Chrome", "--args", *command[1:]])
-    return DetachedChromeProcess("Google Chrome launched through macOS Launch Services")
+def _launch_macos_chrome_login(command: Sequence[str]) -> ChromeProcess:
+    if not _uses_custom_user_data_dir(command):
+        url = command[-1]
+        chrome_args = list(command[1:-1])
+        launch_command = ["open", "-a", "Google Chrome", url]
+        if chrome_args:
+            launch_command.extend(["--args", *chrome_args])
+        subprocess.Popen(launch_command)
+        return DetachedChromeProcess("Google Chrome opened through macOS Launch Services")
+
+    return _default_popen(command)
+
+
+def _uses_custom_user_data_dir(command: Sequence[str]) -> bool:
+    return any(arg.startswith("--user-data-dir=") for arg in command[1:])

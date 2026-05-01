@@ -9,14 +9,19 @@ __pycache__/
 .coverage
 build/
 dist/
+.build/
 runs/
 *.log
 foldapp_bootstrap_docs.zip
+.codex/
+.claude/worktrees/
 .env
 .env.*
 !.env.example
 .foldfoundry/benchmarks/
 .foldfoundry/sequences.jsonl
+.foldforge/
+tb.*
 
 # Browser profiles contain cookies, tokens, local storage, and other session state.
 # Keep these outside the repo; these entries catch accidental local profile paths.

@@ -17,6 +17,7 @@ from foldfoundry.backends.alphafold_server import (
     write_alphafold_server_json,
 )
 from foldfoundry.errors import BrowserLaunchError, ExportError
+from foldfoundry.io.json_io import write_json
 from foldfoundry.models import FoldSpec
 
 CARBONYL_BROWSER_NAME = "carbonyl"
@@ -34,7 +35,7 @@ class CarbonylProcess(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DetachedCarbonylProcess:
     """Carbonyl process launched in another terminal window."""
 
@@ -45,7 +46,7 @@ class DetachedCarbonylProcess:
         return None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CarbonylSession:
     """Prepared artifacts for a user-operated Carbonyl browser session."""
 
@@ -236,12 +237,13 @@ def _session_metadata(
 
 
 def _write_json(path: Path, payload: dict[str, Any], *, force: bool) -> None:
-    if path.exists() and not force:
-        raise ExportError(f"{path}: file exists; pass --force to overwrite")
-    try:
-        path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    except OSError as exc:
-        raise ExportError(f"{path}: could not write browser session metadata: {exc}") from exc
+    write_json(
+        payload,
+        path,
+        force=force,
+        sort_keys=True,
+        error_label="could not write browser session metadata",
+    )
 
 
 def _reset_event_log(path: Path) -> None:

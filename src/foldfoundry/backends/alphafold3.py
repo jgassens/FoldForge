@@ -1,10 +1,10 @@
 """AlphaFold 3 export-only backend."""
 
-import json
 from pathlib import Path
 from typing import Any
 
 from foldfoundry.errors import ExportError
+from foldfoundry.io.json_io import write_json
 from foldfoundry.models import DnaEntity, FoldSpec, LigandEntity, ProteinEntity, RnaEntity
 
 AF3_DIALECT = "alphafold3"
@@ -24,19 +24,7 @@ def to_af3_json(spec: FoldSpec) -> dict[str, Any]:
 
 def write_af3_json(spec: FoldSpec, output_path: Path, *, force: bool = False) -> None:
     """Write one AlphaFold 3 JSON input file."""
-    if output_path.exists() and output_path.is_dir():
-        raise ExportError(f"{output_path}: --out must be a file path, not a directory")
-    if output_path.exists() and not force:
-        raise ExportError(f"{output_path}: file exists; pass --force to overwrite")
-
-    try:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(
-            json.dumps(to_af3_json(spec), indent=2) + "\n",
-            encoding="utf-8",
-        )
-    except OSError as exc:
-        raise ExportError(f"{output_path}: could not write export: {exc}") from exc
+    write_json(to_af3_json(spec), output_path, force=force, error_label="could not write export")
 
 
 def _entity_to_af3(entity: ProteinEntity | DnaEntity | RnaEntity | LigandEntity) -> dict[str, Any]:

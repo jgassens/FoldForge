@@ -26,6 +26,15 @@ def test_golden_server_json_matches_snapshot() -> None:
     )
 
 
+def test_server_json_emits_numeric_model_seeds() -> None:
+    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+
+    payload = to_alphafold_server_json(spec)
+
+    assert payload[0]["modelSeeds"] == [1]
+    assert isinstance(payload[0]["modelSeeds"][0], int)
+
+
 def test_server_json_maps_supported_entity_types() -> None:
     spec = load_fold_spec(FIXTURES / "mixed_order.yaml")
 

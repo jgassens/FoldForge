@@ -28,5 +28,5 @@ def test_read_fasta_reports_file_context(tmp_path: Path) -> None:
     path = tmp_path / "bad.fasta"
     path.write_text(">bad\nMKT*\n", encoding="utf-8")
 
-    with pytest.raises(Exception, match="bad.fasta: invalid FASTA"):
+    with pytest.raises(Exception, match=r"bad\.fasta: invalid FASTA"):
         read_fasta(path)

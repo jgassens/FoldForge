@@ -15,6 +15,7 @@ import typer
 from pydantic import ValidationError
 from rich.console import Console
 
+from foldfoundry import __version__
 from foldfoundry.backends.alphafold3 import write_af3_json
 from foldfoundry.backends.alphafold_server import (
     ALPHAFOLD_SERVER_URL,
@@ -28,18 +29,15 @@ from foldfoundry.browser.carbonyl import (
 )
 from foldfoundry.browser.chrome import (
     CHROME_BROWSER_NAME,
-    find_chrome_executable,
     open_url_in_chrome,
 )
 from foldfoundry.browser.submit import (
     DEFAULT_CDP_PORT,
     DEFAULT_SUBMIT_TIMEOUT_HOURS,
-    SUBMIT_BROWSER_CHOICES,
-    PlaywrightSubmitAutomation,
     SubmitSession,
-    prepare_submit_json_session,
-    prepare_submit_session,
-    run_submit_session,
+    default_manual_upload_dir,
+    prepare_manual_submit_json_session,
+    prepare_manual_submit_session,
 )
 from foldfoundry.builder import (
     AssemblyMode,
@@ -49,6 +47,7 @@ from foldfoundry.builder import (
     format_preview,
     infer_sequence_queries,
 )
+from foldfoundry.cli_modules import build_modules_app, create_module_host
 from foldfoundry.config import (
     NCBI_EMAIL_NAMES,
     local_config_value,
@@ -57,15 +56,27 @@ from foldfoundry.config import (
     provider_setup_message,
 )
 from foldfoundry.errors import (
-    BrowserAutomationError,
     BrowserLaunchError,
     ExportError,
     ResultParseError,
+    StructureError,
     YamlLoadError,
     format_validation_errors,
 )
+from foldfoundry.hpc import (
+    HpcCommandError,
+    cancel_submission,
+    doctor_profile,
+    fetch_submission,
+    load_hpc_profiles,
+    prepare_hpc_bundle,
+    profile_snapshot_yaml,
+    status_submission,
+    submit_plan,
+)
 from foldfoundry.io.fasta import FastaRecord, parse_inline_sequence, read_fasta
 from foldfoundry.io.foldspec import load_fold_spec_document, write_fold_spec_json
+from foldfoundry.io.json_io import write_json
 from foldfoundry.models import FoldSpec
 from foldfoundry.parsing.adapters import (
     DEFAULT_DEEPSEEK_MODEL,
@@ -87,6 +98,8 @@ from foldfoundry.resolvers.mock import auto_candidate_sequence, mock_resolvers
 from foldfoundry.resolvers.multi import DEFAULT_SOURCE_ORDER, parse_source_list
 from foldfoundry.results.alphafold3 import format_af3_summary, parse_af3_results
 from foldfoundry.runners.alphafold3 import prepare_af3_dry_run
+from foldfoundry.structures import inspect_structure
+from foldfoundry.structures.models import SymmetryInspectionReport
 from foldfoundry.vault.detect import detect_login_forms, format_login_candidates
 
 app = typer.Typer(
@@ -95,8 +108,14 @@ app = typer.Typer(
 )
 vault_app = typer.Typer(help="Inspect local login helper behavior.")
 registry_app = typer.Typer(help="Manage local/private protein sequences.")
+hpc_app = typer.Typer(help="Prepare, review, and submit G2 HPC bundles.")
+symmetry_app = typer.Typer(help="Inspect structure symmetry and packing metadata.")
 app.add_typer(vault_app, name="vault")
 app.add_typer(registry_app, name="registry")
+app.add_typer(hpc_app, name="hpc")
+app.add_typer(symmetry_app, name="symmetry")
+module_host = create_module_host(app)
+app.add_typer(build_modules_app(module_host), name="modules")
 console = Console(soft_wrap=True)
 err_console = Console(stderr=True, soft_wrap=True)
 
@@ -129,7 +148,28 @@ PROVIDERS_REQUIRE_LIVE_MESSAGE = (
 )
 
 
-@dataclass(frozen=True)
+def _version_callback(value: bool | None) -> None:
+    if value:
+        typer.echo(f"foldfoundry {__version__}")
+        raise typer.Exit()
+
+
+@app.callback()
+def root_callback(
+    version: Annotated[
+        bool | None,
+        typer.Option(
+            "--version",
+            callback=_version_callback,
+            is_eager=True,
+            help="Show the FoldFoundry version and exit.",
+        ),
+    ] = None,
+) -> None:
+    """FoldForge command group."""
+
+
+@dataclass(frozen=True, slots=True)
 class HiddenPthDiagnostic:
     """Diagnostic information for one hidden .pth file."""
 
@@ -275,9 +315,9 @@ def _print_interactive_help(topic: str) -> None:
     if topic == ACTION_HELP_SUBMIT:
         console.print(
             "Browser and submit boundaries:\n"
-            "Guided AlphaFold Server submission uses Chrome.\n"
-            "submit opens Chrome after an explicit command, waits for manual login when needed, "
-            "then automates the visible AlphaFold Server flow.\n"
+            "Guided AlphaFold Server submission is a manual browser handoff.\n"
+            "submit writes the Upload JSON, prints the absolute path, and stops before "
+            "any browser launch, upload, click, poll, or download.\n"
             "The legacy browser command is Carbonyl-only debug plumbing and is not the "
             "recommended workflow.\n"
             "FoldForge never logs in secretly and never sends sequences remotely without an "
@@ -287,7 +327,16 @@ def _print_interactive_help(topic: str) -> None:
 
 @app.command("validate")
 def validate_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML file.",
+        ),
+    ],
 ) -> None:
     """Validate a FoldSpec YAML file."""
     spec = _load_or_exit(job)
@@ -299,7 +348,7 @@ def doctor_command(
     project_root: Annotated[
         Path,
         typer.Option("--project-root", help="Project root containing the local .venv."),
-    ] = Path("."),
+    ] = Path(),
     fix: Annotated[
         bool,
         typer.Option(
@@ -364,9 +413,282 @@ def doctor_command(
     console.print("OK: repaired FoldFoundry-related hidden .pth files.")
 
 
+@hpc_app.command("list-profiles")
+def hpc_list_profiles_command() -> None:
+    """List configured and shipped FoldForge HPC profiles."""
+    profiles = _hpc_profiles_or_exit().profiles
+    for name in sorted(profiles):
+        profile = profiles[name]
+        warning = ""
+        if profile.gpu_vram_warning is not None:
+            warning = f" [yellow]warning:[/] {profile.gpu_vram_warning}"
+        console.print(
+            f"{name}\tpartition={profile.partition}\tgres={profile.gres}\tssh={profile.ssh_target}{warning}"
+        )
+
+
+@hpc_app.command("inspect")
+def hpc_inspect_command(
+    profile_name: Annotated[str, typer.Argument(help="HPC profile name to inspect.")],
+) -> None:
+    """Print the redacted YAML snapshot for one HPC profile."""
+    profile = _hpc_profile_or_exit(profile_name)
+    console.print(profile_snapshot_yaml(profile).rstrip())
+
+
+@hpc_app.command("prepare")
+def hpc_prepare_command(
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML or JSON file.",
+        ),
+    ],
+    backend: Annotated[
+        str,
+        typer.Option("--backend", help="HPC backend to prepare."),
+    ] = "alphafold3",
+    profile_name: Annotated[
+        str,
+        typer.Option("--profile", help="HPC profile name from ~/.foldforge/hpc-profiles.yaml."),
+    ] = "ganymede2",
+    out_dir: Annotated[
+        Path | None,
+        typer.Option("--out-dir", help="Local review bundle directory."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite existing generated bundle files."),
+    ] = False,
+) -> None:
+    """Prepare a local hashed G2 review bundle without touching the cluster."""
+    spec = _load_or_exit(job)
+    profile = _hpc_profile_or_exit(profile_name)
+    target_dir = out_dir or Path("runs") / _hpc_job_dir_name(spec.name) / "g2"
+    try:
+        bundle = prepare_hpc_bundle(
+            spec,
+            source_job=job,
+            profile_name=profile_name,
+            profile=profile,
+            output_dir=target_dir,
+            backend=backend,
+            force=force,
+        )
+    except ExportError as exc:
+        _exit_export_error(str(exc))
+    console.print(f"OK: prepared FoldForge G2 bundle in {bundle.bundle_dir}.")
+    console.print(f"Plan: {bundle.plan_json}")
+    console.print(f"Manifest: {bundle.manifest}")
+    if "preempt" in profile.partition:
+        console.print(
+            "[yellow]Preempt warning:[/] this partition can kill jobs when owner workloads arrive. "
+            "Review partial-output behavior before submitting."
+        )
+
+
+@hpc_app.command("doctor")
+def hpc_doctor_command(
+    profile_name: Annotated[
+        str,
+        typer.Option("--profile", help="HPC profile name from ~/.foldforge/hpc-profiles.yaml."),
+    ] = "ganymede2",
+    gpu_probe: Annotated[
+        bool,
+        typer.Option(
+            "--gpu-probe",
+            help="Also run a short srun/apptainer nvidia-smi probe on the requested partition.",
+        ),
+    ] = False,
+) -> None:
+    """SSH to G2 and verify operational prerequisites for a profile."""
+    profile = _hpc_profile_or_exit(profile_name)
+    try:
+        profile.require_concrete_paths()
+        result = doctor_profile(profile, gpu_probe=gpu_probe)
+    except ExportError as exc:
+        _exit_export_error(str(exc))
+    for check in result.checks:
+        state = "OK" if check.ok else "FAIL"
+        console.print(f"{state}: {check.name} - {check.detail or '(no output)'}")
+    for warning in result.warnings:
+        err_console.print(f"warning: {warning}")
+    if not result.ok:
+        raise typer.Exit(1)
+    console.print("OK: G2 profile doctor completed.")
+
+
+@hpc_app.command("submit")
+def hpc_submit_command(
+    plan_path: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a prepared slurm_plan.json.",
+        ),
+    ],
+    resubmit: Annotated[
+        bool,
+        typer.Option("--resubmit", help="Allow submitting a bundle that already has a job id."),
+    ] = False,
+) -> None:
+    """Submit an already prepared and reviewed G2 bundle."""
+    try:
+        result = submit_plan(plan_path, resubmit=resubmit)
+    except HpcCommandError as exc:
+        _exit_export_error(str(exc))
+    console.print(f"OK: submitted SLURM job {result.job_id}.")
+    console.print(f"Submission: {result.submission_path}")
+    if result.stdout.strip():
+        console.print(result.stdout.strip())
+    if result.stderr.strip():
+        err_console.print(result.stderr.strip())
+
+
+@hpc_app.command("status")
+def hpc_status_command(
+    submission_path: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to slurm_submission.json.",
+        ),
+    ],
+) -> None:
+    """Show live queue status, falling back to SLURM accounting."""
+    try:
+        result = status_submission(submission_path)
+    except HpcCommandError as exc:
+        _exit_export_error(str(exc))
+    console.print(f"{result.source}:")
+    console.print(result.output)
+
+
+@hpc_app.command("fetch")
+def hpc_fetch_command(
+    submission_path: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to slurm_submission.json.",
+        ),
+    ],
+    out_dir: Annotated[Path, typer.Option("--out-dir", help="Local output directory.")],
+) -> None:
+    """Fetch available results incrementally without mirror-delete."""
+    try:
+        result = fetch_submission(submission_path, output_dir=out_dir)
+    except HpcCommandError as exc:
+        _exit_export_error(str(exc))
+    console.print(f"OK: fetched available outputs into {result.output_dir}.")
+    if result.stdout.strip():
+        console.print(result.stdout.strip())
+    if result.stderr.strip():
+        err_console.print(result.stderr.strip())
+
+
+@hpc_app.command("cancel")
+def hpc_cancel_command(
+    submission_path: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to slurm_submission.json.",
+        ),
+    ],
+) -> None:
+    """Cancel a submitted SLURM job with scancel and record the result."""
+    try:
+        result = cancel_submission(submission_path)
+    except HpcCommandError as exc:
+        _exit_export_error(str(exc))
+    console.print("OK: cancellation requested.")
+    if result.stdout.strip():
+        console.print(result.stdout.strip())
+    if result.stderr.strip():
+        err_console.print(result.stderr.strip())
+
+
+@symmetry_app.command("inspect")
+def symmetry_inspect_command(
+    structure_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a PDB, .cif, or .mmcif structure file.",
+        ),
+    ],
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the machine-readable inspection report as JSON."),
+    ] = False,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Optional JSON report output path."),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite --out if it exists."),
+    ] = False,
+) -> None:
+    """Inspect biological assembly, NCS, crystal, and deposited-coordinate metadata."""
+    try:
+        report = inspect_structure(structure_file)
+    except StructureError as exc:
+        _exit_structure_error(str(exc))
+
+    payload = report.model_dump(mode="json", exclude_none=True)
+    if out is not None:
+        try:
+            write_json(
+                payload,
+                out,
+                force=force,
+                sort_keys=True,
+                error_label="could not write symmetry report",
+            )
+        except ExportError as exc:
+            _exit_export_error(str(exc))
+        console.print(f"OK: wrote symmetry report to {out}.")
+
+    if json_output:
+        console.print(json.dumps(payload, indent=2, sort_keys=True))
+        return
+
+    _print_symmetry_report_summary(report)
+
+
 @vault_app.command("inspect")
 def vault_inspect_command(
-    html: Annotated[Path, typer.Argument(help="Local dummy HTML page to inspect.")],
+    html: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Local dummy HTML page to inspect.",
+        ),
+    ],
     url: Annotated[
         str,
         typer.Option("--url", help="URL to use for origin matching in detector output."),
@@ -384,7 +706,17 @@ def vault_inspect_command(
 @registry_app.command("add")
 def registry_add_command(
     name: Annotated[str, typer.Argument(help="Name for the local/private sequence.")],
-    fasta: Annotated[Path, typer.Option("--fasta", help="Protein FASTA file to import.")],
+    fasta: Annotated[
+        Path,
+        typer.Option(
+            "--fasta",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Protein FASTA file to import.",
+        ),
+    ],
     alias: Annotated[
         list[str] | None,
         typer.Option("--alias", help="Search alias. Repeatable."),
@@ -445,7 +777,16 @@ def registry_search_command(
 
 @app.command("export")
 def export_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML or JSON file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML or JSON file.",
+        ),
+    ],
     backend: Annotated[str, typer.Option("--backend", help="Backend to export for.")],
     out: Annotated[Path, typer.Option("--out", help="Output JSON file path.")],
     force: Annotated[
@@ -532,6 +873,27 @@ def build_command(
             help="Allow unverified auto-found candidate sequences in the builder.",
         ),
     ] = False,
+    resolved_candidates: Annotated[
+        Path | None,
+        typer.Option(
+            "--resolved-candidates",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="JSON candidate selections previously produced by resolve --json.",
+        ),
+    ] = None,
+    resolve_sequences: Annotated[
+        bool,
+        typer.Option(
+            "--resolve",
+            help=(
+                "Resolve named sequences from the request and use the top-ranked "
+                "candidate for each inferred molecule."
+            ),
+        ),
+    ] = False,
     sources: Annotated[
         str,
         typer.Option("--sources", help="Comma-separated resolver sources for named lookups."),
@@ -554,13 +916,20 @@ def build_command(
     if resolved_mode not in {"auto", "separate", "separate_chains", "fusion"}:
         _exit_validation_error("assembly: must be one of auto, separate_chains, or fusion")
     sequence_inputs = int(bool(fasta)) + int(sequence is not None) + int(clipboard)
+    if sequence_inputs and (resolve_sequences or resolved_candidates is not None):
+        _exit_validation_error(
+            "provide exactly one of --fasta, --sequence, --clipboard, "
+            "--resolved-candidates, or --resolve"
+        )
     if sequence_inputs:
         records: Sequence[FastaRecord | BuilderSequence] = _sequence_records_or_exit(
             fasta=fasta,
             sequence=sequence,
             clipboard=clipboard,
         )
-    elif mock:
+    elif resolved_candidates is not None:
+        records = _read_resolved_candidate_selection_or_exit(resolved_candidates)
+    elif resolve_sequences or mock:
         records = _resolve_build_sequences_or_exit(
             request,
             sources=parse_source_list(sources),
@@ -568,7 +937,10 @@ def build_command(
             allow_auto_sequence=allow_auto_sequence,
         )
     else:
-        _exit_validation_error("provide exactly one of --fasta, --sequence, or --clipboard")
+        _exit_validation_error(
+            "provide exactly one of --fasta, --sequence, --clipboard, "
+            "--resolved-candidates, or --resolve"
+        )
     try:
         mixed_plan = _mixed_build_plan(
             request,
@@ -605,7 +977,16 @@ def build_command(
 
 @app.command("benchmark")
 def benchmark_command(
-    request_file: Annotated[Path, typer.Argument(help="Text file containing the request.")],
+    request_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Text file containing the request.",
+        ),
+    ],
     fasta: Annotated[
         list[str] | None,
         typer.Option("--fasta", help="Protein FASTA input. Repeatable; supports NAME=path."),
@@ -887,7 +1268,7 @@ def _interactive_post_build_actions(
             message="Next step for this job:",
             choices=[
                 {
-                    "name": "Submit to AlphaFold Server in Chrome",
+                    "name": "Prepare AlphaFold Server upload JSON",
                     "value": POST_BUILD_SUBMIT_SERVER,
                 },
                 {
@@ -905,8 +1286,8 @@ def _interactive_post_build_actions(
             default=POST_BUILD_EXPORT_SERVER,
             instruction="Choose what to do with the validated FoldSpec you just built.",
             long_instruction=(
-                "Exports write local files. AlphaFold Server submission is explicit and opens "
-                "Chrome for visible sign-in, upload, submit, and download handling."
+                "Exports write local files. AlphaFold Server submission is a manual handoff: "
+                "FoldForge writes the Upload JSON and shows the exact browser steps."
             ),
         )
         if action == POST_BUILD_MAIN_MENU:
@@ -1002,8 +1383,8 @@ def _interactive_submit_alphafold_server(
     out_dir = Path(
         _prompt_text(
             inquirer,
-            message=f"Submit run directory (blank for {default_out_dir}):",
-            instruction="Stores upload JSON, event logs, and downloaded results.",
+            message=f"Manual submit directory (blank for {default_out_dir}):",
+            instruction="Stores the AlphaFold Server Upload JSON and local event log.",
         ).strip()
         or str(default_out_dir)
     )
@@ -1014,35 +1395,17 @@ def _interactive_submit_alphafold_server(
         instruction="Useful when rerunning the same guided job.",
     )
     try:
-        session = prepare_submit_session(
+        session = prepare_manual_submit_session(
             spec,
             source_job=foldspec_path,
             output_dir=out_dir,
             force=force,
-            browser="chrome",
-            carbonyl="carbonyl",
-            chrome=None,
-            cdp_port=DEFAULT_CDP_PORT,
-            timeout_hours=DEFAULT_SUBMIT_TIMEOUT_HOURS,
-            profile_dir=None,
-            profile_directory="Default",
-            connect_only=False,
         )
     except ExportError as exc:
         err_console.print(f"submit: {exc}")
         return
 
     _print_submit_session(session)
-    automation = PlaywrightSubmitAutomation(session, force=force)
-    try:
-        result = run_submit_session(session, automation=automation)
-    except (BrowserLaunchError, BrowserAutomationError, ExportError) as exc:
-        err_console.print(f"submit: {exc}")
-        return
-    console.print("OK: submitted AlphaFold Server job.")
-    console.print(f"Final status: {result.final_status}")
-    if result.downloaded_zip is not None:
-        console.print(f"Results ZIP: {result.downloaded_zip}")
 
 
 def _artifact_name_base(path: Path) -> str:
@@ -1057,7 +1420,7 @@ def _artifact_name_base(path: Path) -> str:
 
 
 def _default_alphafold_server_json_path(foldspec_path: Path) -> Path:
-    return foldspec_path.with_name(f"{_artifact_name_base(foldspec_path)}.afserver.json")
+    return default_manual_upload_dir() / f"{_artifact_name_base(foldspec_path)}.afserver.json"
 
 
 def _default_af3_json_path(foldspec_path: Path) -> Path:
@@ -1065,7 +1428,7 @@ def _default_af3_json_path(foldspec_path: Path) -> Path:
 
 
 def _default_submit_output_dir(foldspec_path: Path) -> Path:
-    return Path("runs") / _artifact_name_base(foldspec_path) / "alphafold_server"
+    return default_manual_upload_dir()
 
 
 def _interactive_resolve(inquirer: Any) -> bool:
@@ -1381,8 +1744,8 @@ def _interactive_choose_candidate(
         choice = _prompt_select(
             inquirer,
             message=f"Choose sequence for {query}:",
-            choices=_candidate_choices(candidates)
-            + [
+            choices=[
+                *_candidate_choices(candidates),
                 {"name": "Open a candidate in Chrome", "value": OPEN_CANDIDATE_IN_CHROME},
                 {"name": "Skip this sequence", "value": SKIP_SEQUENCE_CANDIDATE},
             ],
@@ -1438,6 +1801,13 @@ def _split_search_terms(value: str) -> list[str]:
     return [term for term in terms if term]
 
 
+def _resolve_query_terms(query: str) -> list[str]:
+    terms = [
+        term for term in infer_sequence_queries(query) if not _is_non_sequence_lookup_term(term)
+    ]
+    return terms or [query]
+
+
 def _candidate_label(candidate: ResolvedSequenceCandidate) -> str:
     score = (
         f" | rank={candidate.final_score:.3f}"
@@ -1477,6 +1847,150 @@ def _print_candidates(candidates: list[ResolvedSequenceCandidate]) -> None:
             f"{index}. {_candidate_label(candidate)} {_candidate_browser_url(candidate)}",
             markup=False,
         )
+
+
+def _candidate_json(candidate: ResolvedSequenceCandidate) -> dict[str, Any]:
+    """Return a GUI-friendly JSON representation of one resolver candidate."""
+    return {
+        "id": candidate.id,
+        "name": candidate.name,
+        "sequence": candidate.sequence,
+        "source": candidate.source,
+        "source_url": candidate.source_url,
+        "url": _candidate_browser_url(candidate),
+        "label": _candidate_label(candidate),
+        "length": candidate.length,
+        "score": candidate.score,
+        "accession": candidate.accession,
+        "candidate_id": candidate.candidate_id,
+        "source_rank": candidate.source_rank,
+        "aliases": list(candidate.aliases),
+        "organism": candidate.organism,
+        "tax_id": candidate.tax_id,
+        "reviewed": candidate.reviewed,
+        "sequence_hash": candidate.sequence_hash,
+        "query": candidate.query,
+        "match_features": candidate.match_features,
+        "evidence": list(candidate.evidence),
+        "rrf_score": candidate.rrf_score,
+        "final_score": candidate.final_score,
+        "rank_explanation": list(candidate.rank_explanation),
+        "confidence": candidate.confidence,
+        "provenance": candidate.provenance,
+        "retrieved_at": candidate.retrieved_at,
+    }
+
+
+def _read_resolved_candidate_selection_or_exit(path: Path) -> list[BuilderSequence]:
+    try:
+        with path.open(encoding="utf-8") as handle:
+            loaded = json.load(handle)
+        candidates = _selected_candidates_from_json(loaded)
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
+        _exit_validation_error(f"{path}: invalid resolved candidate selection: {exc}")
+    if not candidates:
+        _exit_validation_error(f"{path}: no selected resolved candidates")
+    return candidates
+
+
+def _selected_candidates_from_json(loaded: object) -> list[BuilderSequence]:
+    if not isinstance(loaded, dict):
+        raise ValueError("expected a JSON object")
+    entries = loaded.get("candidates")
+    if not isinstance(entries, list):
+        raise ValueError("expected a candidates list")
+    records: list[BuilderSequence] = []
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise ValueError(f"candidates[{index}]: expected object")
+        query = entry.get("query")
+        if not isinstance(query, str) or not query.strip():
+            raise ValueError(f"candidates[{index}]: query is required")
+        candidate_payload = entry.get("candidate")
+        if not isinstance(candidate_payload, dict):
+            raise ValueError(f"candidates[{index}]: candidate object is required")
+        candidate = _resolved_candidate_from_json(candidate_payload, query=query)
+        records.append(_candidate_to_builder_sequence(query, candidate))
+    return records
+
+
+def _resolved_candidate_from_json(
+    payload: dict[str, Any],
+    *,
+    query: str,
+) -> ResolvedSequenceCandidate:
+    return ResolvedSequenceCandidate(
+        id=_required_json_string(payload, "id"),
+        name=_required_json_string(payload, "name"),
+        sequence=_required_json_string(payload, "sequence"),
+        source=_required_json_string(payload, "source"),
+        source_url=_required_json_string(payload, "source_url"),
+        score=_optional_json_float(payload.get("score")),
+        accession=_optional_json_string(payload.get("accession")),
+        candidate_id=_optional_json_string(payload.get("candidate_id")),
+        source_rank=_optional_json_int(payload.get("source_rank")),
+        aliases=tuple(_json_string_list(payload.get("aliases"))),
+        organism=_optional_json_string(payload.get("organism")),
+        tax_id=_optional_json_string(payload.get("tax_id")),
+        reviewed=_optional_json_bool(payload.get("reviewed")),
+        sequence_hash=_optional_json_string(payload.get("sequence_hash")),
+        query=query,
+        match_features=_json_dict(payload.get("match_features")),
+        evidence=tuple(_json_dict_list(payload.get("evidence"))),
+        rrf_score=_optional_json_float(payload.get("rrf_score")) or 0.0,
+        final_score=_optional_json_float(payload.get("final_score")) or 0.0,
+        rank_explanation=tuple(_json_string_list(payload.get("rank_explanation"))),
+        confidence=_json_dict(payload.get("confidence")),
+        provenance=_json_dict(payload.get("provenance")),
+        retrieved_at=_optional_json_string(payload.get("retrieved_at")),
+    )
+
+
+def _required_json_string(payload: dict[str, Any], key: str) -> str:
+    value = payload.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"candidate.{key} is required")
+    return value
+
+
+def _optional_json_string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _optional_json_bool(value: object) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _optional_json_float(value: object) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    return None
+
+
+def _optional_json_int(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    return None
+
+
+def _json_string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
+def _json_dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _json_dict_list(value: object) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
 
 
 def _candidate_to_builder_sequence(
@@ -1553,7 +2067,16 @@ def _candidate_confidence_tier(candidate: ResolvedSequenceCandidate) -> str:
 
 @app.command("preview")
 def preview_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML or JSON file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML or JSON file.",
+        ),
+    ],
 ) -> None:
     """Preview resolved entities, sequences, and chain layout before submission."""
     spec = _load_or_exit(job)
@@ -1586,6 +2109,17 @@ def resolve_command(
         bool,
         typer.Option("--no-public-search", help="Disable public database lookup."),
     ] = False,
+    infer_terms: Annotated[
+        bool,
+        typer.Option(
+            "--infer-terms",
+            help="Treat QUERY as a structure description and search inferred molecule names.",
+        ),
+    ] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Emit structured resolver candidates as JSON."),
+    ] = False,
     mock: Annotated[
         bool,
         typer.Option("--mock", help="Use deterministic mock resolvers instead of live APIs."),
@@ -1606,32 +2140,81 @@ def resolve_command(
         local_only=local_only,
         no_public_search=no_public_search,
     )
+    selected_queries = _resolve_query_terms(query) if infer_terms else [query]
     strict_config = selected_sources == ("ncbi",)
     try:
         resolver_kwargs: dict[str, Any] = {"ignore_config_errors": not strict_config}
         if mock:
             resolver_kwargs["resolvers"] = mock_resolvers()
-        result = MultiSourceResolver(**resolver_kwargs).resolve(
-            query,
-            sources=selected_sources,
-            limit_per_source=resolved_limit,
-        )
+        resolver = MultiSourceResolver(**resolver_kwargs)
     except ResolverConfigError as exc:
         _exit_export_error(str(exc))
     except Exception as exc:
         _exit_export_error(f"sequence lookup failed: {exc}")
 
-    for warning in result.warnings:
-        err_console.print(f"warning: {warning}")
-    if not result.candidates:
-        console.print("No sequence candidates found.")
+    found_any = False
+    searches: list[dict[str, Any]] = []
+    for selected_query in selected_queries:
+        try:
+            result = resolver.resolve(
+                selected_query,
+                sources=selected_sources,
+                limit_per_source=resolved_limit,
+            )
+        except ResolverConfigError as exc:
+            _exit_export_error(str(exc))
+        except Exception as exc:
+            _exit_export_error(f"sequence lookup failed for {selected_query!r}: {exc}")
+
+        searches.append(
+            {
+                "term": selected_query,
+                "warnings": result.warnings,
+                "candidates": [_candidate_json(candidate) for candidate in result.candidates],
+            }
+        )
+        if json_output:
+            found_any = found_any or bool(result.candidates)
+            continue
+
+        for warning in result.warnings:
+            err_console.print(f"warning: {warning}")
+        if infer_terms:
+            console.print(f"Search term: {selected_query}")
+        if not result.candidates:
+            console.print("No sequence candidates found.")
+            continue
+        found_any = True
+        _print_candidates(result.candidates)
+    if json_output:
+        typer.echo(
+            json.dumps(
+                {
+                    "query": query,
+                    "infer_terms": infer_terms,
+                    "sources": list(selected_sources),
+                    "searches": searches,
+                },
+                indent=2,
+            )
+        )
         return
-    _print_candidates(result.candidates)
+    if not found_any and len(selected_queries) > 1:
+        console.print("No sequence candidates found for any inferred term.")
 
 
 @app.command("run")
 def run_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML file.",
+        ),
+    ],
     backend: Annotated[str, typer.Option("--backend", help="Runner backend to preview.")],
     dry_run: Annotated[
         bool,
@@ -1659,7 +2242,7 @@ def run_command(
     if (
         out_dir is not None
         and spec.run.output_dir is not None
-        and out_dir != Path(spec.run.output_dir)
+        and _resolve_path(out_dir) != _resolve_path(Path(spec.run.output_dir))
     ):
         _exit_validation_error("run.output_dir: CLI --out-dir must match YAML output_dir")
 
@@ -1674,7 +2257,16 @@ def run_command(
 
 @app.command("summarize")
 def summarize_command(
-    run_dir: Annotated[Path, typer.Argument(help="Path to an AlphaFold 3 output directory.")],
+    run_dir: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=False,
+            dir_okay=True,
+            readable=True,
+            help="Path to an AlphaFold 3 output directory.",
+        ),
+    ],
 ) -> None:
     """Summarize an AlphaFold 3 output directory."""
     try:
@@ -1687,8 +2279,23 @@ def summarize_command(
 
 @app.command("server")
 def server_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML file.")],
-    out: Annotated[Path, typer.Option("--out", help="AlphaFold Server JSON output path.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML file.",
+        ),
+    ],
+    out: Annotated[
+        Path | None,
+        typer.Option(
+            "--out",
+            help="AlphaFold Server JSON output path. Defaults to ~/Downloads/<job>.afserver.json.",
+        ),
+    ] = None,
     force: Annotated[
         bool,
         typer.Option("--force", help="Overwrite an existing output file."),
@@ -1700,12 +2307,13 @@ def server_command(
 ) -> None:
     """Prepare an AlphaFold Server JSON file for manual upload."""
     spec = _load_or_exit(job)
+    output_path = out or _default_alphafold_server_json_path(job)
     try:
-        write_alphafold_server_json(spec, out, force=force)
+        write_alphafold_server_json(spec, output_path, force=force)
     except ExportError as exc:
         _exit_export_error(str(exc))
 
-    console.print(f"OK: wrote AlphaFold Server upload JSON to {out}.")
+    console.print(f"OK: wrote AlphaFold Server upload JSON to {output_path}.")
     console.print(
         f"Upload it manually with AlphaFold Server's Upload JSON flow: {ALPHAFOLD_SERVER_URL}"
     )
@@ -1715,7 +2323,16 @@ def server_command(
 
 @app.command("browser")
 def browser_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML file.",
+        ),
+    ],
     out_dir: Annotated[
         Path | None,
         typer.Option("--out-dir", help="Browser session artifact directory."),
@@ -1733,7 +2350,7 @@ def browser_command(
         typer.Option("--dry-run", help="Prepare artifacts and print the command only."),
     ] = False,
 ) -> None:
-    """Prepare a legacy user-operated Carbonyl debug session for AlphaFold Server."""
+    """Prepare an experimental legacy Carbonyl debug session for AlphaFold Server."""
     spec = _load_or_exit(job)
     try:
         session = prepare_carbonyl_session(spec, source_job=job, output_dir=out_dir, force=force)
@@ -1742,11 +2359,13 @@ def browser_command(
 
     executable = carbonyl if dry_run else _find_carbonyl_or_exit(carbonyl)
     command = build_carbonyl_command(executable, session)
-    console.print(f"OK: prepared legacy Carbonyl debug session in {session.session_dir}.")
+    console.print(
+        f"OK: prepared legacy Carbonyl debug session (experimental) in {session.session_dir}."
+    )
     console.print(f"Upload JSON: {session.upload_json}")
     console.print(f"Upload JSON absolute path: {session.upload_json.resolve()}")
     console.print(f"Debug bundle: {session.debug_dir}")
-    console.print("Legacy debug only: the guided AlphaFold Server workflow uses Chrome.")
+    console.print("Legacy debug only: guided AlphaFold Server workflow uses manual upload JSON.")
     console.print("Manual only: FoldForge will not upload, click, submit, scrape, or poll jobs.")
     console.print(
         "Carbonyl may not expose a usable native file picker; use the absolute path above "
@@ -1769,33 +2388,45 @@ def browser_command(
 
 @app.command("submit")
 def submit_command(
-    job: Annotated[Path, typer.Argument(help="Path to a FoldSpec YAML file.")],
+    job: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a FoldSpec YAML file or AlphaFold Server upload JSON.",
+        ),
+    ],
     out_dir: Annotated[
         Path | None,
-        typer.Option("--out-dir", help="Submit artifact and download directory."),
+        typer.Option(
+            "--out-dir",
+            help="Manual upload directory. Defaults to ~/Downloads.",
+        ),
     ] = None,
     browser: Annotated[
         str,
         typer.Option(
             "--browser",
-            help="Submit browser backend: chrome or carbonyl. Defaults to chrome.",
+            help="Deprecated; ignored. Submit prepares manual Upload JSON only.",
         ),
     ] = DEFAULT_SUBMIT_BROWSER,
     carbonyl: Annotated[
         str,
-        typer.Option("--carbonyl", help="Carbonyl executable name or path."),
+        typer.Option("--carbonyl", help="Deprecated; ignored by manual submit."),
     ] = "carbonyl",
     chrome: Annotated[
         str | None,
-        typer.Option("--chrome", help="Chrome executable path for --browser chrome."),
+        typer.Option("--chrome", help="Deprecated; ignored by manual submit."),
     ] = None,
     port: Annotated[
         int,
-        typer.Option("--port", help="Browser remote debugging port for Playwright CDP."),
+        typer.Option("--port", help="Deprecated; ignored by manual submit."),
     ] = DEFAULT_CDP_PORT,
     timeout_hours: Annotated[
         float,
-        typer.Option("--timeout-hours", help="Maximum hours to wait for server results."),
+        typer.Option("--timeout-hours", help="Deprecated; ignored by manual submit."),
     ] = DEFAULT_SUBMIT_TIMEOUT_HOURS,
     force: Annotated[
         bool,
@@ -1805,34 +2436,29 @@ def submit_command(
         Path | None,
         typer.Option(
             "--profile",
-            help=(
-                "Chromium user-data-dir that already has a Google session. "
-                "Log in once with Chrome using this directory, then pass it here "
-                "so the submit browser opens already authenticated. "
-                "Defaults to a FoldForge profile outside the repository."
-            ),
+            help="Deprecated; ignored by manual submit.",
         ),
     ] = None,
     profile_directory: Annotated[
         str,
         typer.Option(
             "--profile-directory",
-            help="Chrome profile directory name inside --profile for --browser chrome.",
+            help="Deprecated; ignored by manual submit.",
         ),
     ] = "Default",
     connect_only: Annotated[
         bool,
         typer.Option(
             "--connect-only",
-            help="Do not launch a browser; connect to an existing CDP browser on --port.",
+            help="Deprecated; ignored. Manual submit never launches a browser.",
         ),
     ] = False,
     dry_run: Annotated[
         bool,
-        typer.Option("--dry-run", help="Prepare artifacts and print the command only."),
+        typer.Option("--dry-run", help="Compatibility flag; submit already prepares files only."),
     ] = False,
 ) -> None:
-    """Submit an AlphaFold Server job through a CDP browser after manual Google login."""
+    """Prepare AlphaFold Server Upload JSON and manual submission instructions."""
     if _is_alphafold_server_upload_json(job):
         _prepare_or_run_submit_json_path(
             job,
@@ -1851,86 +2477,71 @@ def submit_command(
         return
 
     spec = _load_or_exit(job)
-    browser_backend = browser.lower()
-    if browser_backend not in SUBMIT_BROWSER_CHOICES:
-        allowed = ", ".join(SUBMIT_BROWSER_CHOICES)
-        _exit_export_error(f"submit --browser must be one of: {allowed}")
-
-    resolved_carbonyl = carbonyl
-    resolved_chrome = chrome
-    if not dry_run and not connect_only:
-        if browser_backend == "carbonyl":
-            resolved_carbonyl = _find_carbonyl_or_exit(carbonyl)
-        elif chrome is not None:
-            # Validate a custom Chrome path; without --chrome Playwright
-            # locates the installed Chrome automatically.
-            resolved_chrome = _find_chrome_or_exit(chrome)
+    _warn_ignored_submit_browser_options(
+        browser=browser,
+        carbonyl=carbonyl,
+        chrome=chrome,
+        port=port,
+        timeout_hours=timeout_hours,
+        profile=profile,
+        profile_directory=profile_directory,
+        connect_only=connect_only,
+    )
 
     try:
-        session = prepare_submit_session(
+        session = prepare_manual_submit_session(
             spec,
             source_job=job,
             output_dir=out_dir,
             force=force,
-            browser=browser_backend,
-            carbonyl=resolved_carbonyl,
-            chrome=resolved_chrome,
-            cdp_port=port,
-            timeout_hours=timeout_hours,
-            profile_dir=profile,
-            profile_directory=profile_directory,
-            connect_only=connect_only,
         )
     except ExportError as exc:
         _exit_export_error(str(exc))
 
     _print_submit_session(session)
-    if dry_run:
-        return
-
-    automation = PlaywrightSubmitAutomation(session, force=force)
-    try:
-        result = run_submit_session(session, automation=automation)
-    except (BrowserLaunchError, BrowserAutomationError, ExportError) as exc:
-        _exit_browser_error(str(exc))
-
-    console.print("OK: submitted AlphaFold Server job.")
-    console.print(f"Final status: {result.final_status}")
-    if result.downloaded_zip is not None:
-        console.print(f"Results ZIP: {result.downloaded_zip}")
 
 
 @app.command("submit-json")
 def submit_json_command(
     upload_json: Annotated[
         Path,
-        typer.Argument(help="Path to an existing AlphaFold Server upload JSON file."),
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to an existing AlphaFold Server upload JSON file.",
+        ),
     ],
     out_dir: Annotated[
         Path | None,
-        typer.Option("--out-dir", help="Submit artifact and download directory."),
+        typer.Option(
+            "--out-dir",
+            help="Manual upload directory. Defaults to ~/Downloads.",
+        ),
     ] = None,
     browser: Annotated[
         str,
         typer.Option(
-            "--browser", help="Submit browser backend: chrome or carbonyl. Defaults to chrome."
+            "--browser",
+            help="Deprecated; ignored. Submit JSON prepares manual Upload JSON only.",
         ),
     ] = DEFAULT_SUBMIT_BROWSER,
     carbonyl: Annotated[
         str,
-        typer.Option("--carbonyl", help="Carbonyl executable name or path."),
+        typer.Option("--carbonyl", help="Deprecated; ignored by manual submit-json."),
     ] = "carbonyl",
     chrome: Annotated[
         str | None,
-        typer.Option("--chrome", help="Chrome executable path for --browser chrome."),
+        typer.Option("--chrome", help="Deprecated; ignored by manual submit-json."),
     ] = None,
     port: Annotated[
         int,
-        typer.Option("--port", help="Browser remote debugging port for Playwright CDP."),
+        typer.Option("--port", help="Deprecated; ignored by manual submit-json."),
     ] = DEFAULT_CDP_PORT,
     timeout_hours: Annotated[
         float,
-        typer.Option("--timeout-hours", help="Maximum hours to wait for server results."),
+        typer.Option("--timeout-hours", help="Deprecated; ignored by manual submit-json."),
     ] = DEFAULT_SUBMIT_TIMEOUT_HOURS,
     force: Annotated[
         bool,
@@ -1940,73 +2551,53 @@ def submit_json_command(
         Path | None,
         typer.Option(
             "--profile",
-            help="Chromium user-data-dir with an existing manual Google session.",
+            help="Deprecated; ignored by manual submit-json.",
         ),
     ] = None,
     profile_directory: Annotated[
         str,
         typer.Option(
             "--profile-directory",
-            help="Chrome profile directory name inside --profile for --browser chrome.",
+            help="Deprecated; ignored by manual submit-json.",
         ),
     ] = "Default",
     connect_only: Annotated[
         bool,
         typer.Option(
             "--connect-only",
-            help="Do not launch a browser; connect to an existing CDP browser on --port.",
+            help="Deprecated; ignored. Manual submit-json never launches a browser.",
         ),
     ] = False,
     dry_run: Annotated[
         bool,
-        typer.Option("--dry-run", help="Prepare artifacts and print the command only."),
+        typer.Option(
+            "--dry-run",
+            help="Compatibility flag; submit-json already prepares files only.",
+        ),
     ] = False,
 ) -> None:
-    """Submit an existing AlphaFold Server JSON file through a CDP browser."""
-    browser_backend = browser.lower()
-    if browser_backend not in SUBMIT_BROWSER_CHOICES:
-        allowed = ", ".join(SUBMIT_BROWSER_CHOICES)
-        _exit_export_error(f"submit --browser must be one of: {allowed}")
-
-    resolved_carbonyl = carbonyl
-    resolved_chrome = chrome
-    if not dry_run and not connect_only:
-        if browser_backend == "carbonyl":
-            resolved_carbonyl = _find_carbonyl_or_exit(carbonyl)
-        elif chrome is not None:
-            resolved_chrome = _find_chrome_or_exit(chrome)
+    """Copy an existing AlphaFold Server JSON file and print manual submission steps."""
+    _warn_ignored_submit_browser_options(
+        browser=browser,
+        carbonyl=carbonyl,
+        chrome=chrome,
+        port=port,
+        timeout_hours=timeout_hours,
+        profile=profile,
+        profile_directory=profile_directory,
+        connect_only=connect_only,
+    )
 
     try:
-        session = prepare_submit_json_session(
+        session = prepare_manual_submit_json_session(
             upload_json,
             output_dir=out_dir,
             force=force,
-            browser=browser_backend,
-            carbonyl=resolved_carbonyl,
-            chrome=resolved_chrome,
-            cdp_port=port,
-            timeout_hours=timeout_hours,
-            profile_dir=profile,
-            profile_directory=profile_directory,
-            connect_only=connect_only,
         )
     except ExportError as exc:
         _exit_export_error(str(exc))
 
     _print_submit_session(session)
-    if dry_run:
-        return
-
-    automation = PlaywrightSubmitAutomation(session, force=force)
-    try:
-        result = run_submit_session(session, automation=automation)
-    except (BrowserLaunchError, BrowserAutomationError, ExportError) as exc:
-        _exit_browser_error(str(exc))
-
-    console.print("OK: submitted AlphaFold Server job.")
-    console.print(f"Final status: {result.final_status}")
-    if result.downloaded_zip is not None:
-        console.print(f"Results ZIP: {result.downloaded_zip}")
 
 
 def _load_or_exit(job: Path) -> FoldSpec:
@@ -2018,6 +2609,28 @@ def _load_or_exit(job: Path) -> FoldSpec:
         for message in format_validation_errors(exc):
             err_console.print(f"validation error: {message}")
         raise typer.Exit(1) from exc
+
+
+def _hpc_profiles_or_exit() -> Any:
+    try:
+        return load_hpc_profiles()
+    except ExportError as exc:
+        _exit_export_error(str(exc))
+
+
+def _hpc_profile_or_exit(profile_name: str) -> Any:
+    profiles = _hpc_profiles_or_exit().profiles
+    try:
+        return profiles[profile_name]
+    except KeyError as exc:
+        available = ", ".join(sorted(profiles))
+        _exit_export_error(f"unknown HPC profile {profile_name!r}; available profiles: {available}")
+        raise typer.Exit(1) from exc
+
+
+def _hpc_job_dir_name(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._-")
+    return safe or "foldforge_job"
 
 
 def _sequence_records_or_exit(
@@ -2329,84 +2942,113 @@ def _prepare_or_run_submit_json_path(
     connect_only: bool,
     dry_run: bool,
 ) -> None:
-    browser_backend = browser.lower()
-    if browser_backend not in SUBMIT_BROWSER_CHOICES:
-        allowed = ", ".join(SUBMIT_BROWSER_CHOICES)
-        _exit_export_error(f"submit --browser must be one of: {allowed}")
-
-    resolved_carbonyl = carbonyl
-    resolved_chrome = chrome
-    if not dry_run and not connect_only:
-        if browser_backend == "carbonyl":
-            resolved_carbonyl = _find_carbonyl_or_exit(carbonyl)
-        elif chrome is not None:
-            resolved_chrome = _find_chrome_or_exit(chrome)
+    _warn_ignored_submit_browser_options(
+        browser=browser,
+        carbonyl=carbonyl,
+        chrome=chrome,
+        port=port,
+        timeout_hours=timeout_hours,
+        profile=profile,
+        profile_directory=profile_directory,
+        connect_only=connect_only,
+    )
 
     try:
-        session = prepare_submit_json_session(
+        session = prepare_manual_submit_json_session(
             upload_json,
             output_dir=out_dir,
             force=force,
-            browser=browser_backend,
-            carbonyl=resolved_carbonyl,
-            chrome=resolved_chrome,
-            cdp_port=port,
-            timeout_hours=timeout_hours,
-            profile_dir=profile,
-            profile_directory=profile_directory,
-            connect_only=connect_only,
         )
     except ExportError as exc:
         _exit_export_error(str(exc))
 
     _print_submit_session(session)
-    if dry_run:
-        return
-
-    automation = PlaywrightSubmitAutomation(session, force=force)
-    try:
-        result = run_submit_session(session, automation=automation)
-    except (BrowserLaunchError, BrowserAutomationError, ExportError) as exc:
-        _exit_browser_error(str(exc))
-
-    console.print("OK: submitted AlphaFold Server job.")
-    console.print(f"Final status: {result.final_status}")
-    if result.downloaded_zip is not None:
-        console.print(f"Results ZIP: {result.downloaded_zip}")
 
 
 def _print_submit_session(session: SubmitSession) -> None:
-    console.print(f"OK: prepared AlphaFold Server submit session in {session.output_dir}.")
+    console.print(f"OK: prepared AlphaFold Server manual upload in {session.output_dir}.")
     console.print(f"Upload JSON: {session.upload_json}")
     console.print(f"Upload JSON absolute path: {session.upload_json.resolve()}")
     console.print(f"Events: {session.events_jsonl}")
-    console.print(f"Downloads: {session.output_dir}")
-    console.print(f"Browser backend: {session.browser}")
-    console.print(f"Persistent browser profile: {session.profile_dir}")
-    if session.browser == "chrome":
-        console.print(f"Chrome profile directory: {session.profile_directory}")
-    if session.browser == "chrome" and session.launch_browser:
-        console.print(f"Chrome automation profile: {session.profile_dir}")
-        if session.chrome_executable:
-            console.print(f"Chrome executable: {session.chrome_executable}")
-        console.print(
-            "If Google login is needed, FoldForge opens a normal Chrome window first. "
-            "After you finish login and quit that window, FoldForge reopens the same "
-            "profile for visible upload automation."
+    console.print("Manual AlphaFold Server steps:")
+    console.print(f"1. Open {ALPHAFOLD_SERVER_URL} in your normal browser.")
+    console.print("2. Sign in with Google if AlphaFold Server asks.")
+    console.print("3. Choose the AlphaFold Server Upload JSON action.")
+    console.print("4. Select the Upload JSON file above, or paste its absolute path.")
+    console.print("5. Review the draft in AlphaFold Server and submit it manually.")
+    console.print(
+        "FoldForge stopped here: it did not open a browser, upload, click, submit, "
+        "poll, or download results."
+    )
+
+
+def _warn_ignored_submit_browser_options(
+    *,
+    browser: str,
+    carbonyl: str,
+    chrome: str | None,
+    port: int,
+    timeout_hours: float,
+    profile: Path | None,
+    profile_directory: str,
+    connect_only: bool,
+) -> None:
+    ignored: list[str] = []
+    if browser.lower() != DEFAULT_SUBMIT_BROWSER:
+        ignored.append("--browser")
+    if carbonyl != "carbonyl":
+        ignored.append("--carbonyl")
+    if chrome is not None:
+        ignored.append("--chrome")
+    if port != DEFAULT_CDP_PORT:
+        ignored.append("--port")
+    if timeout_hours != DEFAULT_SUBMIT_TIMEOUT_HOURS:
+        ignored.append("--timeout-hours")
+    if profile is not None:
+        ignored.append("--profile")
+    if profile_directory != "Default":
+        ignored.append("--profile-directory")
+    if connect_only:
+        ignored.append("--connect-only")
+    if ignored:
+        err_console.print(
+            "warning: browser automation options are ignored in manual submit mode: "
+            + ", ".join(ignored)
         )
-    elif session.browser_command:
-        console.print(f"CDP endpoint: {session.cdp_endpoint}")
-        console.print("Command: " + shlex.join(session.browser_command))
-        if session.launch_browser:
-            console.print(
-                "Carbonyl will open in a separate Terminal window; return here after login."
-            )
-        else:
-            console.print("Connect-only mode: FoldForge will not launch a browser.")
-    else:
-        # connect-only without a browser_command (shouldn't happen, but be safe)
-        console.print(f"CDP endpoint: {session.cdp_endpoint}")
-        console.print("Connect-only mode: FoldForge will not launch a browser.")
+
+
+def _print_symmetry_report_summary(report: SymmetryInspectionReport) -> None:
+    console.print(f"Structure: {report.source_path}")
+    console.print(f"Format: {report.format}")
+    console.print(
+        f"Models: {report.model_count}  Chains: {report.chain_count}  Atoms: {report.atom_count}"
+    )
+    if report.coordinate_frame.unit_cell:
+        cell = report.coordinate_frame.unit_cell
+        console.print(
+            "Unit cell: "
+            f"a={cell.get('a', 0.0):.3f} b={cell.get('b', 0.0):.3f} "
+            f"c={cell.get('c', 0.0):.3f} alpha={cell.get('alpha', 0.0):.2f} "
+            f"beta={cell.get('beta', 0.0):.2f} gamma={cell.get('gamma', 0.0):.2f}"
+        )
+    if report.coordinate_frame.space_group:
+        console.print(f"Space group: {report.coordinate_frame.space_group}")
+    console.print("Chains:")
+    for chain in report.chains:
+        console.print(
+            f"  {chain.model_id}/{chain.chain_id}: "
+            f"{chain.residue_count} residues, {chain.atom_count} atoms"
+        )
+    console.print("Symmetry contexts:")
+    for context in report.symmetry_contexts:
+        label = str(context.mode)
+        if context.assembly_id:
+            label += f" {context.assembly_id}"
+        console.print(f"  {label}: {len(context.operators)} operator(s) - {context.description}")
+        for warning in context.warnings:
+            console.print(f"    warning: {warning}")
+    for warning in report.warnings:
+        console.print(f"warning: {warning}")
 
 
 def _exit_validation_error(message: str) -> NoReturn:
@@ -2429,8 +3071,8 @@ def _exit_result_error(message: str) -> NoReturn:
     raise typer.Exit(2)
 
 
-def _exit_browser_error(message: str) -> NoReturn:
-    err_console.print(f"browser error: {message}")
+def _exit_structure_error(message: str) -> NoReturn:
+    err_console.print(f"structure error: {message}")
     raise typer.Exit(2)
 
 
@@ -2441,15 +3083,12 @@ def _find_carbonyl_or_exit(executable: str) -> str:
         _exit_export_error(str(exc))
 
 
-def _find_chrome_or_exit(executable: str | None) -> str:
-    try:
-        return find_chrome_executable(executable)
-    except BrowserLaunchError as exc:
-        _exit_export_error(str(exc))
-
-
 def _should_warn_google_oauth(executable: str) -> bool:
-    return "stealth" not in Path(executable).name
+    return Path(executable).name != "carbonyl-stealth"
+
+
+def _resolve_path(path: Path) -> Path:
+    return path.expanduser().resolve()
 
 
 def _open_alphafold_server() -> None:

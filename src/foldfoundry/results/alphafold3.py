@@ -1,7 +1,9 @@
 """AlphaFold 3 result parsing."""
 
 import csv
+import io
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -44,8 +46,10 @@ def parse_af3_results(run_dir: Path) -> FoldResultSummary:
 
 def format_af3_summary(summary: FoldResultSummary) -> str:
     """Render a deterministic tab-separated summary table."""
-    header = "\t".join(
-        [
+    stream = io.StringIO()
+    writer = csv.writer(stream, dialect="excel-tab", lineterminator="\n")
+    writer.writerow(
+        (
             "job",
             "backend",
             "rank",
@@ -58,36 +62,33 @@ def format_af3_summary(summary: FoldResultSummary) -> str:
             "has_clash",
             "structure",
             "summary_confidences",
-        ]
+        )
     )
-    lines = [header]
     for prediction in summary.predictions:
-        lines.append(
-            "\t".join(
-                [
-                    summary.job_name,
-                    summary.backend,
-                    str(prediction.rank),
-                    str(prediction.seed),
-                    str(prediction.sample),
-                    _format_float(prediction.ranking_score),
-                    _format_optional_float(prediction.mean_plddt),
-                    _format_optional_float(prediction.ptm),
-                    _format_optional_float(prediction.iptm),
-                    _format_optional_bool(prediction.has_clash),
-                    _format_optional_path(summary.run_dir, prediction.structure_path),
-                    _format_optional_path(summary.run_dir, prediction.summary_confidences_path),
-                ]
+        writer.writerow(
+            (
+                summary.job_name,
+                summary.backend,
+                str(prediction.rank),
+                str(prediction.seed),
+                str(prediction.sample),
+                _format_float(prediction.ranking_score),
+                _format_optional_float(prediction.mean_plddt),
+                _format_optional_float(prediction.ptm),
+                _format_optional_float(prediction.iptm),
+                _format_optional_bool(prediction.has_clash),
+                _format_optional_path(summary.run_dir, prediction.structure_path),
+                _format_optional_path(summary.run_dir, prediction.summary_confidences_path),
             )
         )
-    return "\n".join(lines)
+    return stream.getvalue().removesuffix("\n")
 
 
+@dataclass(frozen=True, slots=True)
 class _RankingRow:
-    def __init__(self, *, seed: int, sample: int, ranking_score: float) -> None:
-        self.seed = seed
-        self.sample = sample
-        self.ranking_score = ranking_score
+    seed: int
+    sample: int
+    ranking_score: float
 
 
 def _find_ranking_scores(run_dir: Path) -> Path:
@@ -118,15 +119,22 @@ def _read_ranking_scores(path: Path) -> list[_RankingRow]:
     parsed = []
     for index, row in enumerate(rows, start=2):
         try:
+            seed = _required_cell(row, "seed")
+            sample = _required_cell(row, "sample")
+            ranking_score = _required_cell(row, "ranking_score")
+        except ValueError as exc:
+            raise ResultParseError(f"{path}:{index}: {exc}") from exc
+
+        try:
             parsed.append(
                 _RankingRow(
-                    seed=int(_required_cell(row, "seed")),
-                    sample=int(_required_cell(row, "sample")),
-                    ranking_score=float(_required_cell(row, "ranking_score")),
+                    seed=int(seed),
+                    sample=int(sample),
+                    ranking_score=float(ranking_score),
                 )
             )
         except ValueError as exc:
-            raise ResultParseError(f"{path}:{index}: invalid numeric ranking row") from exc
+            raise ResultParseError(f"{path}:{index}: invalid numeric ranking row: {exc}") from exc
     return parsed
 
 
@@ -177,11 +185,21 @@ def _parse_prediction(
         seed=seed,
         sample=sample,
         ranking_score=ranking_score,
-        ptm=_optional_float(summary_data.get("ptm")),
-        iptm=_optional_float(summary_data.get("iptm")),
-        fraction_disordered=_optional_float(summary_data.get("fraction_disordered")),
-        has_clash=_optional_bool(summary_data.get("has_clash")),
-        mean_plddt=_mean_plddt(confidences_data.get("atom_plddts")),
+        ptm=_optional_float(summary_data.get("ptm"), path=summary_path, field="ptm"),
+        iptm=_optional_float(summary_data.get("iptm"), path=summary_path, field="iptm"),
+        fraction_disordered=_optional_float(
+            summary_data.get("fraction_disordered"),
+            path=summary_path,
+            field="fraction_disordered",
+        ),
+        has_clash=_optional_bool(
+            summary_data.get("has_clash"), path=summary_path, field="has_clash"
+        ),
+        mean_plddt=(
+            _mean_plddt(confidences_data.get("atom_plddts"), path=confidences_path)
+            if confidences_path is not None
+            else None
+        ),
         structure_path=structure_path,
         confidences_path=confidences_path,
         summary_confidences_path=summary_path,
@@ -228,31 +246,36 @@ def _read_json_mapping(path: Path) -> dict[str, Any]:
     return data
 
 
-def _optional_float(value: object) -> float | None:
+def _optional_float(value: object, *, path: Path, field: str) -> float | None:
     if value is None:
         return None
     if isinstance(value, bool):
-        raise ResultParseError(f"expected a numeric confidence value, got {value!r}")
+        raise ResultParseError(
+            f"{path}: {field}: expected a numeric confidence value, got {value!r}"
+        )
     if isinstance(value, int | float):
         return float(value)
-    raise ResultParseError(f"expected a numeric confidence value, got {value!r}")
+    raise ResultParseError(f"{path}: {field}: expected a numeric confidence value, got {value!r}")
 
 
-def _optional_bool(value: object) -> bool | None:
+def _optional_bool(value: object, *, path: Path, field: str) -> bool | None:
     if value is None:
         return None
     if isinstance(value, bool):
         return value
-    raise ResultParseError(f"expected a boolean confidence value, got {value!r}")
+    raise ResultParseError(f"{path}: {field}: expected a boolean confidence value, got {value!r}")
 
 
-def _mean_plddt(value: object) -> float | None:
+def _mean_plddt(value: object, *, path: Path) -> float | None:
     if value is None:
         return None
     if not isinstance(value, list):
-        raise ResultParseError("atom_plddts must be a list when present")
+        raise ResultParseError(f"{path}: atom_plddts must be a list when present")
 
-    scores = [_optional_float(item) for item in value]
+    scores = [
+        _optional_float(item, path=path, field=f"atom_plddts[{index}]")
+        for index, item in enumerate(value)
+    ]
     if not scores:
         return None
     numeric_scores = [score for score in scores if score is not None]
@@ -276,7 +299,4 @@ def _format_optional_bool(value: bool | None) -> str:
 def _format_optional_path(run_dir: Path, path: Path | None) -> str:
     if path is None:
         return "-"
-    try:
-        return str(path.relative_to(run_dir))
-    except ValueError:
-        return str(path)
+    return str(path.relative_to(run_dir)) if path.is_relative_to(run_dir) else str(path)

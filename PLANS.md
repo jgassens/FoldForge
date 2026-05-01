@@ -21,6 +21,580 @@ The CLI and GUI run in parallel:
 3. Existing CLI behavior, mock tests, resolver/export paths, and AlphaFold
    Server submit/browser automation remain in place. New work should add layers
    above them rather than removing or rewriting the working executor paths.
+4. The first GUI is a thin Swift/SwiftUI macOS layer. It should stay easy to
+   port to Windows by keeping platform UI separate from the cross-platform
+   workflow boundary and by pairing every visible GUI operation with an
+   equivalent CLI command.
+
+## FoldForge Module Host Plan
+
+Objective: add a Python-side module host before implementing any
+symmetry-graft or structure-specific workflow. The host should let first-party
+and externally installed modules register CLI command groups, workflows,
+artifacts, and reports without moving module-specific science code into core.
+
+Affected files:
+
+- Module host interfaces and discovery: `src/foldfoundry/modules/`
+- Module inspection CLI: `src/foldfoundry/cli_modules.py`
+- Existing CLI attachment point: `src/foldfoundry/cli.py`
+- Planning and verification: `PLANS.md`, `tests/`
+
+Core owns module discovery, failure-safe loading, duplicate-name handling,
+shared registries, module status reporting, and config/logging conventions.
+Modules own their scientific dependencies, Typer command groups, workflow
+definitions, artifact/report definitions, and any future GUI panels. Core must
+not import structural-biology dependencies such as Gemmi, Biotite, OpenMM,
+Mol*, AlphaFold, Chai, Boltz, ColabFold, or symmetry-graft implementation code
+for this host slice.
+
+Implementation steps:
+
+1. Add a small module API with `ModuleMetadata`, `FoldForgeModule`,
+   `ModuleContext`, typed registries, and explicit module-load errors.
+2. Add built-in module discovery from static object references and external
+   module discovery through Python package entry points using the
+   `foldforge.modules` group.
+3. Add failure-safe load records so broken optional modules appear in
+   `foldforge modules list` and `foldforge modules info` instead of breaking
+   unrelated CLI help or core workflows.
+4. Add `foldforge modules list` and `foldforge modules info <module_name>` as
+   the inspection surface for loaded, failed, and future disabled modules.
+5. Add a deliberately boring built-in `example_hello` module that registers
+   `foldforge hello-module ping` plus one fake workflow, artifact, and report
+   definition to prove the host contract.
+6. Defer persistent enable/disable policy, local-path module development
+   loading, third-party GUI panels, structural-biology dependencies, and the
+   symmetry-graft implementation to later slices.
+
+Risks:
+
+- Loading Python entry-point modules executes installed package code. Built-ins
+  can remain enabled by default, while externally installed modules need a
+  clearer enablement policy before becoming a broad plugin ecosystem.
+- Partial module registration can confuse users if a module fails midway
+  through registration, so v1 should keep module registration boring and report
+  failures as data.
+- Version compatibility metadata is useful for inspection, but v1 should record
+  warnings instead of hard-failing on version ranges until the policy is proven.
+
+Verification:
+
+- `uv run pytest tests/test_module_discovery.py tests/test_module_registry.py tests/test_modules_cli.py`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+- `swift test --package-path gui/macos`
+
+## Symmetry-Preserving Graft Workflow
+
+Long-form design document: `docs/design/symmetry_preserving_graft.md`.
+
+Objective: add a general, headless workflow for grafting locally modeled edits
+back into experimentally determined source coordinates while preserving the
+original biological assembly, NCS, crystal packing, or deposited-coordinate
+context. The workflow is not VLP-specific. It should work for any protein
+structure where the user wants to model a local chain/domain/loop edit, align
+that modeled geometry back to trusted experimental anchors, and then propagate
+the engineered source-frame coordinates through the original operators.
+
+Core rules:
+
+1. Prefer mmCIF internally and for generated outputs.
+2. Treat the experimental source coordinates as authoritative.
+3. Preserve scaffold coordinates by default; modeler output supplies local
+   replacement geometry, not a new packed scaffold.
+4. Keep modelers optional and outside the symmetry/grafting core.
+5. Keep the core headless and scriptable. Do not make ChimeraX, Mol*, AlphaFold,
+   Chai, Boltz, ColabFold, OpenFold, PDBFixer/OpenMM, MDAnalysis, FreeSASA, or
+   browser UI code a required dependency.
+6. Keep GUI work thin and later. The current Swift GUI is controller-based:
+   future integration should add a `SymmetryGraftModule: ModuleController`
+   registered in `ModuleCatalog.builtIn`, with runnable steps mapped to
+   `foldforge symmetry ...` or `foldforge graft ...` commands.
+
+Affected files for the first implemented slice:
+
+- Structure inspection core: `src/foldfoundry/structures/`
+- CLI attachment point: `src/foldfoundry/cli.py`
+- Error and JSON helpers: `src/foldfoundry/errors.py`,
+  `src/foldfoundry/io/json_io.py`
+- Fixtures and tests: `tests/fixtures/structures/`,
+  `tests/test_symmetry_inspect.py`
+- Dependencies: `pyproject.toml`, `uv.lock`
+
+Dependency direction:
+
+1. Use Gemmi as the primary PDB/mmCIF/crystallographic structure engine.
+2. Use NumPy for later coordinate math, Kabsch/SVD fitting, transforms, and
+   RMSD checks.
+3. Defer SciPy until clash/contact analysis needs KD-trees or cell-list
+   acceleration.
+4. Defer Biotite until biological assembly expansion needs an independent
+   verification path for `_pdbx_struct_assembly_gen`,
+   `_pdbx_struct_oper_list`, and `atom_site`.
+
+Implementation milestones:
+
+1. Symmetry inspection and reporting.
+   - Add Gemmi-backed PDB/mmCIF loading.
+   - Normalize deposited atom, residue, chain, model, insertion-code, and altloc
+     identifiers enough for reports.
+   - Detect mmCIF biological assemblies, PDB BIOMT records, mmCIF/PDB NCS
+     operators, crystal unit-cell/space-group metadata, and deposited fallback.
+   - Expose `foldforge symmetry inspect STRUCTURE --json --out report.json`.
+2. Kabsch graft into source frame.
+   - Add model import, anchor atom mapping, Kabsch/SVD fitting, replacement atom
+     transform application, and strict scaffold-preservation tests.
+   - First implementation slice: add pure headless grafting utilities for
+     anchor mapping, rigid fitting, transform application, and atom-record
+     replacement. Keep model-job preparation, CLI graft commands, assembly
+     expansion, crystal packing shell generation, and GUI integration out of
+     this slice.
+   - Before declaring this milestone slice done, smoke-test the current
+     structure inspection path on real crystallographic data such as RCSB
+     `1QBE`, which should include usable unit-cell and space-group metadata.
+3. Biological assembly expansion.
+   - Apply original biological operators to the engineered source-frame unit and
+     write `engineered_assembly.cif`.
+   - Add Biotite-based mmCIF assembly verification tests.
+4. Crystal packing shell.
+   - Generate only bounded packing shells within a user cutoff around edited
+     atoms and warn on incomplete crystal metadata.
+5. Clash/contact report.
+   - Add heavy-atom clash scans, symmetry-mate clash scans, cutpoint geometry,
+     interface disruption estimates, operator mapping, and structured warnings.
+6. Model-backend integration.
+   - Add `ModelJobSpec` bundles that describe local model inputs and expected
+     outputs without making any modeler a required core dependency.
+7. GUI integration.
+   - Add a Swift `SymmetryGraftModule` using the live module/controller
+     framework only after CLI-backed core behavior exists.
+
+Risks:
+
+- Author versus label residue numbering, insertion codes, alternate locations,
+  and missing anchor atoms can make target selection ambiguous; early commands
+  should warn or require explicit selection instead of guessing.
+- Full assemblies and crystal lattices can become huge. Keep source-frame
+  engineered ASU/deposited coordinates as the primary artifact and use cutoff
+  bounds for packing shells.
+- `replace_chain` is high-risk because modelers may drift interfaces. The
+  default user workflow should be `graft_external_domain`, where native scaffold
+  coordinates are preserved and modeled shared scaffold atoms are only an
+  alignment handle.
+
+Verification:
+
+- `uv run pytest tests/test_symmetry_inspect.py`
+- `uv run pytest tests/test_grafting_fit.py`
+- `foldforge symmetry inspect` or the source-backed equivalent on RCSB `1QBE`
+  mmCIF/PDB data to verify real crystallographic metadata remains detectable
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+- `swift test --package-path gui/macos` only when Swift GUI files are touched
+
+## Thin Swift GUI Slice
+
+Objective: add the first human-facing FoldForge GUI without creating a second
+backend implementation.
+
+Affected files:
+
+- Swift app shell: `gui/macos/Package.swift`, `gui/macos/Sources/FoldForge/`
+- Swift GUI tests: `gui/macos/Tests/FoldForgeTests/`
+- Developer launch path: `script/build_and_run.sh`,
+  `.codex/environments/environment.toml`, `run-app`,
+  `src/foldfoundry/launcher.py`
+- Product guidance and docs: `AGENTS.md`, `PLANS.md`, `README.md`
+
+Implementation steps:
+
+1. Create a SwiftPM macOS app bundle named FoldForge with a native SwiftUI
+   workbench for selecting a FoldSpec or AF3 output directory.
+2. Expose only workflows that already have CLI equivalents: validate, export
+   AlphaFold Server JSON, prepare manual AlphaFold Server upload handoff,
+   export AF3 JSON, prepare AF3 dry-run command, and summarize AF3 outputs.
+3. Keep Swift views free of backend logic. A small service may invoke the
+   configured CLI boundary and surface stdout/stderr, exit code, and the exact
+   equivalent `foldfoundry ...` command.
+4. Make `./run-app` with no arguments open the GUI for humans; keep all
+   argument-bearing invocations routed to the CLI for agents and scripts.
+5. Add Swift tests that prove each GUI action has a CLI command equivalent.
+
+Risks:
+
+- The Swift app is currently a thin local shell around this checkout's
+  `run-app`; distribution packaging will need a later bundled-engine story.
+- GUI verification in CI should avoid live network, browser automation, and
+  remote AlphaFold Server calls.
+
+Verification:
+
+- `swift test --package-path gui/macos`
+- `./script/build_and_run.sh --verify`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+### Workflow Navigation Refinement
+
+Objective: make the GUI feel like a human workflow instead of a flat command
+launcher.
+
+Implementation steps:
+
+1. Keep the primary left sidebar for top-level workflows such as Submit to AF3
+   and Submit to AlphaFold Server.
+2. Add a second workflow-step sidebar that expands after a workflow is selected.
+3. Make the main pane explain the current step, show the relevant local file
+   picker or manual instruction, and show command/output only as contextual
+   evidence for steps that run CLI-backed work.
+4. Preserve the CLI parity contract: every executable GUI step maps to an
+   equivalent `foldfoundry ...` command.
+
+### Build Result Handoff Refinement
+
+Objective: make the GUI build flow usable after long sequence candidate lists
+and hand users to the next prediction destination without hiding local file
+boundaries.
+
+Affected files:
+
+- Swift workflow state: `gui/macos/Sources/FoldForge/Stores/WorkbenchModel.swift`
+- Swift workflow UI: `gui/macos/Sources/FoldForge/Views/WorkflowView.swift`
+- Swift workflow models/tests:
+  `gui/macos/Sources/FoldForge/Models/WorkflowModels.swift`,
+  `gui/macos/Tests/FoldForgeTests/WorkflowModelTests.swift`
+
+Implementation steps:
+
+1. Add a bottom Build FoldSpec action under sequence candidates so users do not
+   need to scroll back to the top after selecting candidates.
+2. Prompt for the FoldSpec save location when building from the GUI, resolving
+   relative paths under the workflow/repo root rather than the app launch
+   directory.
+3. Require the user to name the FoldSpec before building while keeping the
+   `.foldspec.json` suffix visible and prefilled; the suggested stem should be
+   the first sequence or construct name, not a generic default.
+4. Keep long sequence candidate sets in a fixed-height scroll box so the build
+   action and construct controls remain reachable after selection.
+5. Expose assembly and linker construction choices in the build workflow and
+   pass them through the existing `foldfoundry build` CLI options.
+6. After a successful GUI build, ask whether to continue with AlphaFold Server,
+   AF3, or stop. AlphaFold Server must first export an official
+   `.afserver.json` Upload JSON through `foldfoundry server --out ...`, then
+   open Chrome as a manual browser handoff. The FoldSpec itself is not the
+   upload file.
+7. Keep all actual file generation through the existing CLI boundary; GUI code
+   only collects paths, shows choices, and opens the user-facing browser.
+
+Risks:
+
+- Save and post-build prompts are macOS UI surfaces and should be isolated from
+  deterministic command construction so Swift tests can inject choices.
+- Opening AlphaFold Server must remain a browser handoff only; no upload,
+  login, or remote sequence transmission should occur automatically.
+
+Verification:
+
+- `swift test --package-path gui/macos`
+- `./script/build_and_run.sh --verify`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+### AlphaFold Server Upload Compatibility Fix
+
+Objective: prevent AlphaFold Server from accepting Upload JSON without loading
+the job contents.
+
+Affected files:
+
+- AlphaFold Server exporter: `src/foldfoundry/backends/alphafold_server.py`
+- Export snapshots/tests:
+  `tests/test_alphafold_server_export.py`,
+  `tests/snapshots/simple_protein_alphafold_server.json`
+
+Implementation steps:
+
+1. Keep using the official AlphaFold Server dialect shape: a top-level list of
+   jobs with `proteinChain`, `rnaSequence`, `dnaSequence`, ligand/ion entries,
+   `dialect: alphafoldserver`, and `version: 1`.
+2. Emit `modelSeeds` as JSON numbers instead of strings so the live web upload
+   UI does not need to coerce them.
+3. Add an exporter regression test for numeric seeds and update snapshots.
+4. Regenerate the user's failed `.afserver.json` from the local FoldSpec when
+   available.
+
+Risks:
+
+- The open-source AlphaFold 3 compatibility loader is tolerant of string seeds,
+  so this bug can pass local compatibility checks while failing in the browser
+  import UI.
+
+Verification:
+
+- `uv run pytest tests/test_alphafold_server_export.py tests/test_cli.py`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+### Plain-English Build Progressive Workflow
+
+Objective: make the macOS Build from Plain English flow reveal each step only
+after the prior decision is complete, with each new section appearing below the
+previous one.
+
+Affected files:
+
+- Swift workflow state and gating:
+  `gui/macos/Sources/FoldForge/Stores/WorkbenchModel.swift`
+- Swift workflow layout:
+  `gui/macos/Sources/FoldForge/Views/WorkflowView.swift`,
+  `gui/macos/Sources/FoldForge/Views/SidebarView.swift`,
+  `gui/macos/Sources/FoldForge/Views/ContentView.swift`
+- Swift workflow models/tests:
+  `gui/macos/Sources/FoldForge/Models/WorkflowModels.swift`,
+  `gui/macos/Tests/FoldForgeTests/WorkflowModelTests.swift`
+
+Implementation steps:
+
+1. Keep build workflow step navigation stable while gating future build
+   controls in the main pane until the current step is complete.
+2. Remove automatic candidate selection after sequence search; searched
+   candidates are suggestions until the user selects one per search term.
+3. Render the build workflow progressively in the main pane: description,
+   search action, per-term candidate boxes, FoldSpec name, assembly/linker
+   controls, and build action.
+4. Hide FoldSpec name and assembly/linker controls until all searched terms have
+   explicit selections.
+5. Export the AlphaFold Server handoff JSON automatically to the user's
+   Downloads folder. FoldSpec and other JSON files may be user-selected or
+   downloadable, but the automatic handoff download should be the
+   `.afserver.json` file.
+6. Keep the macOS dev app from reading the checkout in `~/Documents` at runtime.
+   The build script should stage a minimal Python CLI runtime under
+   `~/Library/Caches/FoldForge/dev-runtime`, point `repo-root.txt` there, and
+   let the GUI run CLI commands without requiring Documents-folder permission.
+
+Risks:
+
+- The GUI must stay a thin shell over existing CLI commands; progressive UI
+  gating should not reimplement resolver, builder, or exporter logic.
+- Live resolver behavior depends on network/database availability, so tests
+  should verify state transitions with mocked CLI output.
+- The staged runtime is a development convenience, not distribution packaging;
+  it must avoid committing generated runtime artifacts and must not print or
+  expose local `.env` secret values.
+
+Verification:
+
+- Manual GUI run using `Esat-6 fusion to QB coat protein`
+- `swift test --package-path gui/macos`
+- `./script/build_and_run.sh --verify`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+### Stable Step Sidebar With Progressive Detail
+
+Objective: make each workflow submenu a stable map while keeping the actual
+work surface sequential. Users should always see every step in the middle
+sidebar, but the right-hand pane should only expose a step's controls after the
+required prior input or artifact exists.
+
+Affected files:
+
+- Swift workflow state and gating:
+  `gui/macos/Sources/FoldForge/Stores/WorkbenchModel.swift`
+- Swift workflow layout:
+  `gui/macos/Sources/FoldForge/Views/SidebarView.swift`,
+  `gui/macos/Sources/FoldForge/Views/WorkflowView.swift`
+- Swift workflow tests:
+  `gui/macos/Tests/FoldForgeTests/WorkflowModelTests.swift`
+
+Implementation steps:
+
+1. Change the step sidebar to render `workflow.steps` directly so all submenu
+   items are visible from the beginning.
+2. Replace sidebar gating with a separate content-availability rule on the
+   workflow model.
+3. Show a short prerequisite card in the main pane when a user clicks ahead
+   before starting the prior step, with a button back to the needed step.
+4. Keep the existing progressive Build from Plain English sections in the main
+   pane, so search results, candidate selection, FoldSpec naming, assembly, and
+   linker controls still appear below the completed prior work.
+5. Track generated AlphaFold Server upload JSON paths after export/prepare so
+   the manual submit step opens only after the upload file is known.
+6. Expand Build from Plain English to five visible submenu steps: describe,
+   search, pick proteins, configure FoldSpec, and build FoldSpec.
+7. Render completed submenu rows in secondary grey and unfinished rows in the
+   normal primary foreground so the sidebar reads as both a map and progress
+   indicator.
+8. Replace the post-build destination alert with a sixth Build step that offers
+   next actions: continue in another left-sidebar workflow, prepare manual
+   AlphaFold Server upload instructions, and open AlphaFold Server in the
+   macOS default browser.
+
+Risks:
+
+- The sidebar must not imply that future actions are runnable yet; blocked
+  detail panes should explain the missing prerequisite without hiding the
+  overall workflow map.
+- Gating must stay UI-only and avoid moving validation, export, resolver, or
+  submit logic into Swift views.
+
+Verification:
+
+- `swift test --package-path gui/macos`
+- `./script/build_and_run.sh --verify`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+## Audit Triage Maintenance Slice
+
+Objective: address confirmed local defects from the code audit while filtering
+out suggestions that would add churn, duplicate existing behavior, or disrupt
+the working AlphaFold Server browser executor paths.
+
+Affected files:
+
+- Version and CLI metadata: `src/foldfoundry/__init__.py`,
+  `src/foldfoundry/cli.py`, `pyproject.toml`
+- Export and I/O helpers: `src/foldfoundry/io/json_io.py`,
+  `src/foldfoundry/backends/alphafold3.py`,
+  `src/foldfoundry/backends/alphafold_server.py`,
+  `src/foldfoundry/browser/carbonyl.py`
+- AF3 dry-run and parser code: `src/foldfoundry/runners/alphafold3.py`,
+  `src/foldfoundry/results/alphafold3.py`,
+  `src/foldfoundry/results/models.py`
+- Tests, docs, and CI: targeted tests under `tests/`, `README.md`,
+  `.github/workflows/ci.yml`
+
+Implementation steps:
+
+1. Single-source package version display from installed metadata with a safe
+   source-checkout fallback, and expose `foldfoundry --version`.
+2. Resolve AF3 dry-run run directories before embedding them in shell-rendered
+   Docker volume flags, and compare CLI/YAML output directories after resolving
+   path spelling.
+3. Preserve field/file context in AF3 parser errors, use deterministic TSV
+   rendering through `csv.writer`, and apply low-risk dataclass cleanup.
+4. Extract shared JSON file writing for backend exports and browser metadata
+   without changing the generated payload schemas.
+5. Add CLI path validation and documentation/CI updates where they reflect
+   existing behavior and current supported Python versions.
+
+Risks:
+
+- Typer path validation changes some missing-file errors from FoldFoundry's
+  YAML loader to Click/Typer before command execution.
+- Resolved run directories make CLI output absolute in default/YAML cases, so
+  tests must assert behavior rather than relying on relative cwd spelling.
+- Carbonyl process-output capture should not redirect the terminal browser UI;
+  keep that suggestion out unless a capture approach preserves interactivity.
+
+Verification:
+
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+
+## Ganymede 2 SLURM Runner Slice
+
+Objective: turn the Ganymede 2 HPC workflow notes into a prepare/review/submit
+workflow for AlphaFold 3 and later local/HPC predictors, while keeping
+`FoldSpec` validation and backend export as the source of truth.
+
+This slice is informed by the Ganymede 2 Spring 2026 orientation material:
+
+1. Users prepare files on the login node, but real work runs on compute nodes
+   through SLURM.
+2. Jobs are submitted to partitions such as condo partitions, `cpu-preempt`, or
+   `gpu-preempt`, with explicit resource requests for nodes, CPUs per node,
+   memory, wall time, GPUs, and optionally requeue behavior.
+3. Heavy job I/O should use `~/scratch`: copy data in at the start, read/write
+   during the job, copy results back to `~` or `/groups/<pi-name>`, then clean
+   scratch artifacts.
+4. Group directories under `/groups/<pi-name>` are the right place for shared
+   software, large datasets, model weights, and results that should persist.
+5. Software setup normally happens through environment modules, Miniconda, and
+   containers such as Apptainer; runner output should render those setup steps
+   explicitly.
+6. Operational commands are SLURM-native: `sbatch` to submit, `squeue --me` to
+   inspect, `scancel <jobid>` to cancel, and `salloc`/`srun` for interactive
+   allocation when needed.
+
+Affected files:
+
+- HPC profiles, bundle preparation, SLURM rendering, and transport:
+  `src/foldfoundry/hpc/`
+- Backend export handoff: `src/foldfoundry/backends/alphafold3.py`
+- CLI: `src/foldfoundry/cli.py`
+- Swift GUI workflow shell: `gui/macos/`
+- Examples and fixtures: `examples/`, `tests/fixtures/`, `tests/snapshots/`
+- Documentation: `README.md`, `PLANS.md`, `AGENTS.md`
+
+Implementation steps:
+
+1. Add typed G2 HPC profiles loaded from `~/.foldforge/hpc-profiles.yaml`, with
+   `FOLDFORGE_HPC_PROFILE_PATH` override and shipped examples for
+   `coskunuzer-h100`, `rotea-h100`, and `gpu-preempt-h100`.
+2. Add `foldforge hpc prepare JOB.yaml --backend alphafold3 --profile PROFILE
+   --out-dir runs/<job>/g2`, which validates the `FoldSpec`, writes AF3
+   `input.json`, renders `job.sbatch`, and records hashes in `manifest.sha256`
+   and `slurm_plan.json` without touching G2.
+3. Add `foldforge hpc doctor --profile PROFILE` as the only prerequisite check
+   that SSHes to G2. It checks scheduler commands, Apptainer, remote paths,
+   quota commands, `sinfo`, `scontrol show partition`, partition time, account
+   hints, and GPU type warnings.
+4. Add explicit remote actions that take reviewed artifacts only:
+   `foldforge hpc submit slurm_plan.json [--resubmit]`, `status`, `fetch`, and
+   `cancel`. Submit verifies hashes, refuses duplicate submission by default,
+   rsyncs the bundle, and calls `sbatch --parsable`.
+5. Render the batch script with validated-only `#SBATCH` scalars, persistent
+   `/groups/<pi-name>/foldforge/runs/<job>/logs` output/error paths,
+   `~/scratch` copy-in/run/copy-out/cleanup, Apptainer `--nv`, and read-only
+   model/database binds.
+6. Add the thin Swift "Submit to G2" workflow over the same CLI commands:
+   Choose FoldSpec, Validate, Prepare Bundle, Doctor, Review Bundle, Submit,
+   Status, Fetch, Summarize.
+7. Add deterministic tests for profile validation, injection rejection, manifest
+   verification, duplicate submit refusal, `sbatch --parsable`, `squeue` to
+   `sacct` fallback, additive fetch, cancel, doctor parsing, script rendering,
+   and the GUI command/review path.
+
+Risks:
+
+- G2 partition names, GPUs, module names, and time limits can change, so the
+  runner must treat them as profile data rather than hard-coded product rules.
+- Preemptible partitions may stop jobs when condo owners submit work; profiles
+  require explicit acknowledgement and default `requeue: false`.
+- Model/database paths can contain sensitive or site-specific storage details;
+  they should be read from local config or the user-supplied run profile and not
+  committed as examples with real lab paths.
+- AlphaFold 3 may require Apptainer-specific container flags on G2; Docker-style
+  local commands should not be copied blindly into SLURM scripts.
+
+Verification:
+
+- `uv run pytest tests/test_hpc.py tests/test_cli.py`
+- `uv run pytest`
+- `uv run ruff check .`
+- `uv run ruff format --check .`
+- `uv run mypy src`
+- `swift test --package-path gui/macos`
 
 ### Cross-Platform Engine And UI Boundary
 
@@ -344,27 +918,30 @@ ending with a single export prompt and requiring users to rerun commands.
 Implementation steps:
 
 1. Replace the post-build yes/no AlphaFold Server export prompt with a next-step
-   menu: submit to AlphaFold Server in Chrome, export AlphaFold Server JSON,
+   menu: prepare AlphaFold Server upload JSON, export AlphaFold Server JSON,
    export AlphaFold 3 JSON, preview again, return to main menu, or exit.
 2. Add shared default-path helpers so prompt text and actual export paths stay
    consistent. A build file named `qbeta_zher2.foldspec.json` should default to
-   `qbeta_zher2.afserver.json` and `qbeta_zher2.af3.json`.
+   `~/Downloads/qbeta_zher2.afserver.json` for AlphaFold Server handoff and
+   `qbeta_zher2.af3.json` next to the FoldSpec for AlphaFold 3.
 3. Keep the guided menu thin by calling existing core helpers:
-   `write_alphafold_server_json`, `write_af3_json`, `prepare_submit_session`,
-   `_print_submit_session`, and `run_submit_session`.
-4. Use Chrome as the guided submit backend because it supports normal Google
-   sign-in better than Carbonyl; keep submission explicit and visible.
+   `write_alphafold_server_json`, `write_af3_json`, `prepare_manual_submit_session`,
+   and `_print_submit_session`.
+4. Keep AlphaFold Server submission as a manual browser handoff: FoldForge writes
+   Upload JSON and instructions, and the user uploads/reviews/submits in their
+   own browser.
 5. Add tests for default path generation and the guided post-build next actions.
 6. Make the standalone sequence-resolution TUI detect structure descriptions,
    then offer to resolve inferred molecule names separately or continue into a
    guided build instead of searching the whole description as one sequence.
-7. Rebuild the packaged `dist/foldforge` after verification so `./run-app`
-   exercises the updated workflow.
+7. Keep `./run-app` pointed at the current source checkout by default so local
+   workflow fixes are not hidden behind a stale `dist/foldforge`; use
+   `FOLDFORGE_USE_DIST=1` only for explicit packaged-executable checks.
 
 Risks:
 
-- Live AlphaFold Server submission remains long-running and UI-dependent; tests
-  must mock the automation path and keep real network/browser work out of CI.
+- Live AlphaFold Server submission remains remote and quota-sensitive; tests
+  stop at local JSON generation and keep real network/browser work out of CI.
 - The guided menu should remain descriptive without duplicating backend rules.
 
 Verification:
@@ -402,33 +979,30 @@ Verification:
 - `uv run mypy src`
 - `uv run pyinstaller packaging/foldforge.spec`
 
-## Chrome Submit Login Gate
+## Manual Submit Handoff
 
-Stop Chrome submit automation from manipulating the AlphaFold Server page while
-the user still needs to log in. FoldForge should passively observe the visible
-Chrome page, distinguish "manual login required" from "Upload JSON is ready",
-and only start upload/submit clicks after the submit page is actually ready.
+Chrome/Playwright submit automation proved too brittle against real Google login
+and Chrome profile behavior. The user-facing `submit` and `submit-json` commands
+now stop at a manual AlphaFold Server handoff: they write or copy the official
+Upload JSON, print the absolute file path, and show browser instructions.
 
 Implementation steps:
 
-1. Add a small page-state model in `browser/submit.py` for login-required,
-   upload-ready, and loading/unknown states.
-2. Make Chrome normal and connect-only flows wait on that state observer after
-   connecting to Chrome; if Google login is needed, hand off to a normal Chrome
-   login window before reconnecting automation.
-3. Keep Carbonyl on the existing manual Enter boundary because it is legacy
-   debug plumbing and is connected after the user-operated session starts.
-4. Use passive DOM inspection for readiness so state checks do not scroll,
-   click, focus, or open file choosers.
-5. Update tests and docs for the new Chrome login gate.
+1. Keep `FoldSpec` validation and AlphaFold Server JSON generation unchanged.
+2. Make `submit` and `submit-json` prepare local artifacts only, even without
+   `--dry-run`.
+3. Accept older browser automation flags for script compatibility, but warn that
+   they are ignored in manual submit mode.
+4. Do not open Chrome, attach CDP, upload, click submit, poll, or download
+   results from the user-facing submit commands.
+5. Leave lower-level browser automation code available for explicit future
+   experiments, but keep guided workflows and normal CLI paths manual.
 
 Risks:
 
-- AlphaFold Server UI text may change, so the observer should prefer URL state,
-  visible enabled controls, and local event logs over brittle selectors.
-- Waiting automatically is friendlier in Chrome but must still preserve the
-  explicit remote-submission boundary: upload/submit only happens after the user
-  explicitly chose the submit workflow.
+- Users must do the final upload/review/submit steps themselves in AlphaFold
+  Server.
+- Old scripts that expected automation will now stop after JSON preparation.
 
 Verification:
 
@@ -436,48 +1010,6 @@ Verification:
 - `uv run ruff check .`
 - `uv run ruff format --check .`
 - `uv run mypy src`
-- `uv run pyinstaller packaging/foldforge.spec`
-
-## OAuth-Safe Chrome Login Bootstrap
-
-Google sign-in can reject Chrome when it is launched through Playwright because
-the runtime still carries automation and remote-debugging traits even when the
-binary is the real Google Chrome. FoldForge should not use Playwright-launched
-Chrome for Google authentication. Instead, it should bootstrap the chosen Chrome
-profile through a normal user-operated Chrome window, then reuse the authenticated
-profile for the explicit AlphaFold Server submit automation.
-
-Implementation steps:
-
-1. Add a normal Chrome login command that uses the selected user-data-dir and
-   profile directory but does not include CDP, Playwright, automation flags, or
-   browser extensions.
-2. When Chrome submit automation detects login is still required, close the
-   Playwright-controlled browser, open the normal Chrome login window, and ask the
-   user to finish sign-in and close that window before continuing.
-3. After the user confirms the normal login is complete, reconnect Playwright to
-   the same profile and proceed only if the AlphaFold Server Upload JSON page is
-   ready.
-4. Keep connect-only mode unchanged: users who choose it own the browser launch
-   and CDP boundary explicitly.
-5. Add tests proving the login bootstrap command is automation-free and that the
-   submit flow reopens automation only after the normal-login handoff.
-
-Risks:
-
-- Chrome locks a user-data-dir while it is open, so the user must close the
-  normal login window before FoldForge can reopen the same profile for
-  automation.
-- If Google expires the session immediately or requires a new challenge, the
-  automation stage should fail clearly rather than attempting to automate login.
-
-Verification:
-
-- `uv run pytest`
-- `uv run ruff check .`
-- `uv run ruff format --check .`
-- `uv run mypy src`
-- `uv run pyinstaller packaging/foldforge.spec`
 
 ## Slice 1 Objective
 
@@ -563,7 +1095,8 @@ Add a manual AlphaFold Server workflow for near-term work:
 
 1. Generate official `alphafoldserver` JSON upload payloads from validated `FoldSpec` inputs.
 2. Support protein, DNA, RNA, and allowed CCD-code ligands; reject arbitrary SMILES ligands for this workflow.
-3. Add `foldfoundry server JOB.yaml --out alphafold_server.json [--open]`.
+3. Add `foldfoundry server JOB.yaml [--out alphafold_server.json] [--open]`,
+   defaulting the server-bound JSON to `~/Downloads/<job>.afserver.json`.
 4. Make `--open` launch the AlphaFold Server URL only as a temporary CLI fallback; do not automate login, clicking, upload, submission, scraping, polling, or quota bypassing.
 
 ## Carbonyl Mini-Browser Direction
@@ -587,73 +1120,53 @@ CLI slice:
 
 ## Explicit AlphaFold Server Submit Helper
 
-Add `foldfoundry submit JOB.yaml` as a separate, explicit automation command for users who want FoldForge to drive the visible AlphaFold Server upload/submit/download flow after they manually authenticate in Carbonyl.
+Add `foldfoundry submit JOB.yaml` as a separate, explicit manual handoff command
+for users who want FoldForge to prepare an AlphaFold Server Upload JSON directory
+and then finish upload/review/submission themselves in a normal browser.
 
 Implementation steps:
 
-1. Add `src/foldfoundry/browser/submit.py` with typed submit session/result dataclasses, a `SubmitAutomation` protocol, Playwright CDP automation, event logging, CDP retry handling, and ZIP fallback detection.
-2. Keep `subprocess` ownership in `browser/carbonyl.py` by adding submit-specific Carbonyl command and non-blocking launch helpers there.
-3. Add `foldfoundry submit JOB.yaml [--out-dir PATH] [--dry-run] [--force] [--carbonyl PATH] [--port INT] [--timeout-hours FLOAT]`.
-4. Use a persistent Carbonyl profile at `~/.local/share/foldfoundry/carbonyl-profile/` and pass `--user-data-dir` so Google login can survive restarts.
-5. Never automate login, interact with Google sign-in controls, call hidden AlphaFold Server APIs, bypass quotas, or require live network access in automated tests.
-6. Add unit and CLI tests with fake Carbonyl processes and fake automation objects, plus a documented manual live acceptance test.
+1. Reuse `src/foldfoundry/browser/submit.py` session preparation for local
+   `alphafold_server.json` and event logging.
+2. Add `foldfoundry submit JOB.yaml [--out-dir PATH] [--dry-run] [--force]`,
+   defaulting the server-bound JSON to `~/Downloads/<job>.afserver.json`.
+3. Accept old browser automation flags for compatibility but warn that they are
+   ignored in manual submit mode.
+4. Never automate login, interact with Google sign-in controls, call hidden
+   AlphaFold Server APIs, bypass quotas, upload, submit, poll, or download from
+   user-facing submit commands.
+5. Add unit and CLI tests that prove no browser launcher or automation path is
+   invoked.
 
 Risks:
 
-- AlphaFold Server UI text may change; selectors should stay conservative and event logs should make failures diagnosable.
-- Live jobs may take much longer than unit tests can cover, so automated verification stops at dry-run while docs require a manual network acceptance pass.
+- Users still need to perform the browser upload and submit steps manually.
+- Live jobs may take much longer than unit tests can cover, so automated
+  verification stops at local JSON preparation while docs require a manual
+  network acceptance pass.
 
-## Chrome Submit Backend Direction
+## Browser Automation Holding Pattern
 
-`foldfoundry submit --browser chrome` uses real Google Chrome for AlphaFold Server
-submission.  Chrome handles Google authentication and 2FA reliably because it uses
-the system Keychain and standard OAuth flows that Carbonyl cannot satisfy.
-
-### Architecture: normal login first, Playwright after authentication
-
-For the normal (non-`--connect-only`) Chrome path, FoldForge uses the selected
-profile in two stages. If Google login is required, FoldForge first launches a
-plain Chrome process with the selected `--user-data-dir` and no CDP, Playwright,
-or automation flags. After the user finishes sign-in and quits that window,
-`PlaywrightSubmitAutomation.connect()` calls
-`playwright.chromium.launch_persistent_context(user_data_dir, channel="chrome")`
-against the now-authenticated profile.
-
-- No `--remote-debugging-port` needed at runtime — the CDP-over-TCP hop is eliminated.
-- No subprocess retry loop — Playwright's context is live the moment `connect()` returns.
-- No Google sign-in inside a Playwright-launched Chrome window.
-- `chrome.py` owns only explicit user-facing Chrome launches and command
-  construction; submit logic remains in `browser/submit.py`.
-
-If the user is already authenticated, Playwright proceeds directly. If the user
-needs to log in, FoldForge closes the Playwright context, opens the normal Chrome
-login window, and reconnects only after the user confirms that the login window
-has been quit.
-
-`SubmitSession.browser_command` still carries the equivalent Chrome flags
-(including `--remote-debugging-port`) as reference data for dry-run display and
-`--connect-only` mode.  For normal Chrome sessions `_print_submit_session`
-suppresses the command and shows the profile path instead.
-
-For `--connect-only`, the user starts Chrome manually with the printed command,
-Playwright attaches over CDP, and the same upload-ready gate runs before any
-visible upload or submit controls are clicked.
+The lower-level Chrome/Carbonyl automation code remains in the repository for
+future explicit experiments and historical test coverage, but it is no longer
+the normal user-facing submit path. Guided workflows and `submit` / `submit-json`
+commands produce a local Upload JSON and manual browser instructions.
 
 Rules:
 
-1. Chrome login remains manual: FoldForge must not collect credentials, click Google login controls, or automate MFA.
-2. Chrome profile directories contain sensitive session state and must stay outside the repository.
-3. Do not run two Chrome instances against the same profile at the same time.
-4. The existing Playwright upload/submit/poll/download automation is reused unchanged after authentication.
+1. Chrome login remains manual and outside FoldForge.
+2. User-facing submit commands must not launch Chrome, Carbonyl, Playwright, CDP,
+   upload, click submit, poll, or download results.
+3. Lower-level browser automation can only be reintroduced behind a new explicit
+   opt-in surface after it has a reliable end-to-end validation story.
 
 Affected files:
 
-- `src/foldfoundry/browser/chrome.py` — normal-login and connect-only Chrome command construction.
-- `src/foldfoundry/browser/submit.py` — `PlaywrightSubmitAutomation.connect()` dispatches on `session.browser + session.launch_browser`; `_launch_chrome_persistent_context()` is the authenticated submit path; `_connect_over_cdp()` handles Carbonyl and Chrome `--connect-only`; `SubmitSession` carries `chrome_executable` and normal-login command metadata.
-- `tests/test_boundaries.py` — `browser/chrome.py` remains explicitly allowed to launch user-facing Chrome.
-- `tests/test_chrome_browser.py` — subprocess launch tests removed; command construction test kept.
-- `tests/test_submit_browser.py` — Chrome connect-only test, normal-mode command test, normal-login bootstrap tests, upload-ready gate tests added.
-- `tests/test_cli.py` — Chrome dry-run assertions updated for new output format.
+- `src/foldfoundry/browser/submit.py` — still owns submit session artifact
+  preparation and lower-level automation primitives.
+- `src/foldfoundry/cli.py` — user-facing submit commands stop after manual
+  Upload JSON instructions.
+- `tests/test_cli.py` — submit assertions check manual handoff behavior.
 
 Verification:
 
@@ -784,7 +1297,8 @@ Implementation decisions:
 2. Add optional v1 segment/reference fields to `FoldSpec`: `version`, `assembly`, `sequence_registry`, `chains[].segments`, `ambiguous`, `warnings`, and `backend_hints`.
 3. Duplicate sequence IDs and chain IDs are validation errors; duplicate sequence strings are allowed for intentional repeated chains.
 4. Add repeated `--fasta` support with optional `NAME=path` labels, explicit `--assembly`, `--linker`, `--allow-defaults`, and `--allow-auto-sequence`.
-5. Keep AlphaFold Server submission as the black-box executor; tests use submit dry-runs and never launch a live browser.
+5. Keep AlphaFold Server submission as a manual handoff; tests use submit
+   preparation and never launch a live browser.
 6. Add parser model adapters for mock, DeepSeek, and GPT-Nano. Real adapters read `.env` or environment variables but tests use mocks only.
 7. Store benchmark JSONL under `.foldfoundry/benchmarks/` by default with `--benchmark-log PATH`.
 8. Add InquirerPy as a thin interactive prompt layer only; no Textual or GUI work.

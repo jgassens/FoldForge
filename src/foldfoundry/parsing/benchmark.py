@@ -13,7 +13,7 @@ from foldfoundry.parsing.adapters import ModelParseResult, ParseContext, ParserM
 DEFAULT_BENCHMARK_LOG_DIR = Path(".foldfoundry") / "benchmarks"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class CandidateScore:
     """Deterministic score for one model candidate."""
 
@@ -22,7 +22,7 @@ class CandidateScore:
     errors: tuple[str, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BenchmarkRecord:
     """One benchmark run record."""
 

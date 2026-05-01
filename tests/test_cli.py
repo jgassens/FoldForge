@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-import foldfoundry.browser.submit as submit_module
 import foldfoundry.cli as cli_module
 import foldfoundry.launcher as launcher_module
 from foldfoundry.cli import app
@@ -24,6 +23,14 @@ def test_validate_succeeds_on_valid_yaml() -> None:
 
     assert result.exit_code == 0
     assert "valid FoldForge FoldSpec" in result.output
+
+
+def test_cli_version_reports_project_version() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.output.startswith("foldfoundry ")
 
 
 def test_validate_fails_on_invalid_yaml() -> None:
@@ -130,7 +137,23 @@ def test_doctor_fix_reports_unrelated_hidden_pth_without_repair(
     assert "no FoldFoundry-related hidden .pth files need repair" in result.output
 
 
-def test_foldforge_launcher_no_args_opens_interactive(
+def test_foldforge_launcher_no_args_opens_gui(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    opened: list[bool] = []
+
+    def fake_launch_gui() -> bool:
+        opened.append(True)
+        return True
+
+    monkeypatch.setattr(launcher_module, "_launch_gui", fake_launch_gui)
+
+    launcher_module.main([])
+
+    assert opened == [True]
+
+
+def test_foldforge_launcher_no_args_falls_back_to_interactive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     opened: list[bool] = []
@@ -138,6 +161,7 @@ def test_foldforge_launcher_no_args_opens_interactive(
     def fake_interactive() -> None:
         opened.append(True)
 
+    monkeypatch.setattr(launcher_module, "_launch_gui", lambda: False)
     monkeypatch.setattr(cli_module, "interactive_command", fake_interactive)
 
     launcher_module.main([])
@@ -182,15 +206,21 @@ def test_prompt_helper_passes_guidance_without_changing_value() -> None:
     assert captured["long_instruction"] == "Longer guidance."
 
 
-def test_guided_build_export_defaults_strip_foldspec_suffix(tmp_path: Path) -> None:
+def test_guided_build_export_defaults_strip_foldspec_suffix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    downloads = tmp_path / "home" / "Downloads"
+
     assert cli_module._default_alphafold_server_json_path(
         tmp_path / "qbeta_zher2.foldspec.json"
-    ) == (tmp_path / "qbeta_zher2.afserver.json")
+    ) == (downloads / "qbeta_zher2.afserver.json")
     assert cli_module._default_af3_json_path(tmp_path / "qbeta_zher2.foldspec.json") == (
         tmp_path / "qbeta_zher2.af3.json"
     )
     assert cli_module._default_alphafold_server_json_path(tmp_path / "job.json") == (
-        tmp_path / "job.afserver.json"
+        downloads / "job.afserver.json"
     )
 
 
@@ -198,6 +228,7 @@ def test_guided_post_build_exports_server_json_with_consistent_default(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     spec = cli_module.build_fold_spec(
         "qbeta zher2",
         [cli_module.FastaRecord(id="A", description="A", sequence="MKT")],
@@ -248,20 +279,20 @@ def test_guided_post_build_exports_server_json_with_consistent_default(
     )
 
     assert keep_running is False
-    assert calls == [(tmp_path / "qbeta_zher2.afserver.json", True)]
+    assert calls == [(tmp_path / "home" / "Downloads" / "qbeta_zher2.afserver.json", True)]
 
 
-def test_guided_post_build_submit_uses_chrome_without_rerun(
+def test_guided_post_build_submit_prepares_manual_upload_without_rerun(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     spec = cli_module.build_fold_spec(
         "qbeta zher2",
         [cli_module.FastaRecord(id="A", description="A", sequence="MKT")],
     ).spec
     foldspec_path = tmp_path / "qbeta_zher2.foldspec.json"
     prepared: dict[str, object] = {}
-    automations: list[tuple[cli_module.SubmitSession, bool]] = []
 
     class FakePrompt:
         def __init__(self, value: object) -> None:
@@ -311,21 +342,7 @@ def test_guided_post_build_submit_uses_chrome_without_rerun(
         prepared.update(kwargs)
         return session
 
-    class FakeAutomation:
-        def __init__(self, session: cli_module.SubmitSession, *, force: bool) -> None:
-            automations.append((session, force))
-
-    class FakeSubmitResult:
-        final_status = "complete"
-        downloaded_zip = None
-
-    monkeypatch.setattr(cli_module, "prepare_submit_session", fake_prepare_submit_session)
-    monkeypatch.setattr(cli_module, "PlaywrightSubmitAutomation", FakeAutomation)
-    monkeypatch.setattr(
-        cli_module,
-        "run_submit_session",
-        lambda session, automation: FakeSubmitResult(),
-    )
+    monkeypatch.setattr(cli_module, "prepare_manual_submit_session", fake_prepare_submit_session)
 
     keep_running = cli_module._interactive_post_build_actions(
         FakeInquirer(),
@@ -334,10 +351,8 @@ def test_guided_post_build_submit_uses_chrome_without_rerun(
     )
 
     assert keep_running is False
-    assert prepared["browser"] == "chrome"
     assert prepared["source_job"] == foldspec_path
-    assert prepared["output_dir"] == Path("runs/qbeta_zher2/alphafold_server")
-    assert automations == [(session, True)]
+    assert prepared["output_dir"] == tmp_path / "home" / "Downloads"
 
 
 def test_vault_inspect_detects_dummy_login_site() -> None:
@@ -502,7 +517,7 @@ def test_build_preview_export_and_submit_json_dry_run_pipeline(tmp_path: Path) -
 
     assert submit_result.exit_code == 0
     assert (submit_dir / "alphafold_server.json").exists()
-    assert "prepared AlphaFold Server submit session" in submit_result.output
+    assert "prepared AlphaFold Server manual upload" in submit_result.output
 
 
 def test_build_supports_repeated_named_fasta_and_explicit_fusion(tmp_path: Path) -> None:
@@ -580,6 +595,128 @@ def test_build_fusion_requires_linker_or_allow_defaults(tmp_path: Path) -> None:
     )
 
     assert defaulted.exit_code == 0
+
+
+def test_build_can_explicitly_resolve_named_sequences(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolved_queries: list[str] = []
+
+    class FakeMultiSourceResolver:
+        def __init__(
+            self,
+            resolvers: object | None = None,
+            *,
+            ignore_config_errors: bool = True,
+        ) -> None:
+            self.resolvers = resolvers
+            self.ignore_config_errors = ignore_config_errors
+
+        def resolve(
+            self,
+            query: str,
+            *,
+            sources: tuple[str, ...],
+            limit_per_source: int = 5,
+        ) -> MultiSourceResult:
+            resolved_queries.append(query)
+            return MultiSourceResult(
+                candidates=[
+                    cli_module.ResolvedSequenceCandidate(
+                        id=query.upper().replace(" ", "_"),
+                        name=query,
+                        sequence="MKT",
+                        source="mock",
+                        source_url="https://example.test/sequence",
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(cli_module, "MultiSourceResolver", FakeMultiSourceResolver)
+    out = tmp_path / "resolved.foldspec.json"
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "build",
+            "qbeta coat protein fused to an anti-her2 affibody",
+            "--resolve",
+            "--allow-defaults",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert resolved_queries == ["qbeta coat protein", "anti her2 affibody"]
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert [entry["source"] for entry in payload["sequence_registry"]] == [
+        "resolved",
+        "resolved",
+    ]
+
+
+def test_build_uses_selected_resolved_candidates_json(tmp_path: Path) -> None:
+    selection = tmp_path / "selected.json"
+    selection.write_text(
+        json.dumps(
+            {
+                "candidates": [
+                    {
+                        "query": "estat 6",
+                        "candidate": {
+                            "id": "ESX_A",
+                            "name": "ESAT-6",
+                            "sequence": "MKT",
+                            "source": "uniprot",
+                            "source_url": "https://example.test/esat6",
+                            "organism": "Mycobacterium tuberculosis",
+                            "reviewed": True,
+                        },
+                    },
+                    {
+                        "query": "qbeta coat protein",
+                        "candidate": {
+                            "id": "QBE_CP",
+                            "name": "Qbeta coat protein",
+                            "sequence": "ACD",
+                            "source": "rcsb",
+                            "source_url": "https://example.test/qbeta",
+                        },
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "selected.foldspec.json"
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "build",
+            "estat-6 fused to qbeta coat protein",
+            "--resolved-candidates",
+            str(selection),
+            "--allow-defaults",
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert [entry["id"] for entry in payload["sequence_registry"]] == [
+        "SEQ_ESX_A",
+        "SEQ_QBE_CP",
+    ]
+    assert [entry["source"] for entry in payload["sequence_registry"]] == [
+        "resolved",
+        "resolved",
+    ]
 
 
 def test_benchmark_mock_json_writes_override_log(tmp_path: Path) -> None:
@@ -794,6 +931,119 @@ def test_registry_add_search_and_resolve_local_only(
 
     assert resolve_result.exit_code == 0
     assert "[local] HER2_NANOBODY" in resolve_result.output
+
+
+def test_resolve_infer_terms_splits_structure_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolved_queries: list[str] = []
+
+    class FakeMultiSourceResolver:
+        def __init__(self, *, ignore_config_errors: bool = True) -> None:
+            self.ignore_config_errors = ignore_config_errors
+
+        def resolve(
+            self,
+            query: str,
+            *,
+            sources: tuple[str, ...],
+            limit_per_source: int = 5,
+        ) -> MultiSourceResult:
+            resolved_queries.append(query)
+            return MultiSourceResult(
+                candidates=[
+                    cli_module.ResolvedSequenceCandidate(
+                        id=query.upper().replace(" ", "_"),
+                        name=query,
+                        sequence="MKT",
+                        source="mock",
+                        source_url="https://example.test/sequence",
+                    )
+                ],
+            )
+
+    monkeypatch.setattr(cli_module, "MultiSourceResolver", FakeMultiSourceResolver)
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "resolve",
+            "qbeta coat protein fused to an anti-her2 affibody",
+            "--infer-terms",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert resolved_queries == ["qbeta coat protein", "anti her2 affibody"]
+    assert "Search term: qbeta coat protein" in result.output
+    assert "Search term: anti her2 affibody" in result.output
+
+    resolved_queries.clear()
+    result = runner.invoke(
+        app,
+        [
+            "resolve",
+            "esat-6 fusion to qbeta coat protein",
+            "--infer-terms",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert resolved_queries == ["esat 6", "qbeta coat protein"]
+    assert "Search term: esat 6" in result.output
+    assert "Search term: qbeta coat protein" in result.output
+
+
+def test_resolve_json_outputs_structured_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FakeMultiSourceResolver:
+        def __init__(self, *, ignore_config_errors: bool = True) -> None:
+            self.ignore_config_errors = ignore_config_errors
+
+        def resolve(
+            self,
+            query: str,
+            *,
+            sources: tuple[str, ...],
+            limit_per_source: int = 5,
+        ) -> MultiSourceResult:
+            return MultiSourceResult(
+                candidates=[
+                    cli_module.ResolvedSequenceCandidate(
+                        id=query.upper().replace(" ", "_"),
+                        name=query,
+                        sequence="MKT",
+                        source="mock",
+                        source_url="https://example.test/sequence",
+                    )
+                ],
+                warnings=["mock warning"],
+            )
+
+    monkeypatch.setattr(cli_module, "MultiSourceResolver", FakeMultiSourceResolver)
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "resolve",
+            "qbeta coat protein fused to an anti-her2 affibody",
+            "--infer-terms",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert [search["term"] for search in payload["searches"]] == [
+        "qbeta coat protein",
+        "anti her2 affibody",
+    ]
+    assert payload["searches"][0]["warnings"] == ["mock warning"]
+    assert payload["searches"][0]["candidates"][0]["sequence"] == "MKT"
+    assert payload["searches"][0]["candidates"][0]["source_url"].startswith("https://")
 
 
 def test_resolve_explicit_ncbi_reports_missing_config(
@@ -1192,6 +1442,32 @@ def test_run_rejects_output_dir_mismatch(tmp_path: Path) -> None:
     assert "CLI --out-dir must match YAML output_dir" in result.output
 
 
+def test_run_accepts_absolute_out_dir_matching_yaml_output_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = CliRunner()
+    monkeypatch.chdir(tmp_path)
+    job = FIXTURES / "af3_dry_run_with_output_dir.yaml"
+    out_dir = tmp_path / "runs" / "from_yaml"
+
+    result = runner.invoke(
+        app,
+        [
+            "run",
+            str(job),
+            "--backend",
+            "alphafold3-local",
+            "--dry-run",
+            "--out-dir",
+            str(out_dir),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert (out_dir / "input.json").exists()
+
+
 def test_run_force_overwrites_generated_input(tmp_path: Path) -> None:
     runner = CliRunner()
     run_dir = tmp_path / "run"
@@ -1256,6 +1532,21 @@ def test_server_writes_alphafold_server_json(tmp_path: Path) -> None:
     assert json.loads(out.read_text(encoding="utf-8"))[0]["dialect"] == "alphafoldserver"
 
 
+def test_server_defaults_to_downloads_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = CliRunner()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    out = tmp_path / "home" / "Downloads" / "simple_protein.afserver.json"
+
+    result = runner.invoke(app, ["server", str(FIXTURES / "simple_protein.yaml")])
+
+    assert result.exit_code == 0
+    assert str(out) in result.output
+    assert json.loads(out.read_text(encoding="utf-8"))[0]["dialect"] == "alphafoldserver"
+
+
 def test_server_fails_for_smiles_ligand(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -1285,7 +1576,7 @@ def test_browser_dry_run_prepares_carbonyl_session(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "prepared legacy Carbonyl debug session" in result.output
-    assert "guided AlphaFold Server workflow uses Chrome" in result.output
+    assert "guided AlphaFold Server workflow uses manual upload JSON" in result.output
     assert f"Upload JSON absolute path: {(out_dir / 'alphafold_server.json').resolve()}" in (
         result.output
     )
@@ -1320,6 +1611,26 @@ def test_browser_dry_run_with_stealth_suppresses_oauth_warning(tmp_path: Path) -
     assert "carbonyl-stealth https://alphafoldserver.com/" in result.output
 
 
+def test_browser_dry_run_warns_for_non_exact_stealth_name(tmp_path: Path) -> None:
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "browser",
+            str(FIXTURES / "simple_protein.yaml"),
+            "--out-dir",
+            str(tmp_path / "browser"),
+            "--dry-run",
+            "--carbonyl",
+            "my-stealthy-carbonyl",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Google Sign-In may reject plain Carbonyl" in result.output
+
+
 def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
     runner = CliRunner()
 
@@ -1344,7 +1655,7 @@ def test_submit_help_shows_useful_options() -> None:
     result = runner.invoke(app, ["submit", "--help"])
 
     assert result.exit_code == 0
-    assert "Submit an AlphaFold Server job" in result.output
+    assert "Prepare AlphaFold Server Upload JSON" in result.output
     assert "--dry-run" in result.output
     assert "--browser" in result.output
     assert "--chrome" in result.output
@@ -1377,15 +1688,33 @@ def test_submit_dry_run_prepares_upload_and_prints_command(
     )
 
     assert result.exit_code == 0
-    assert "prepared AlphaFold Server submit session" in result.output
-    assert "Browser backend: chrome" in result.output
-    assert "If Google login is needed" in result.output
+    assert "prepared AlphaFold Server manual upload" in result.output
+    assert "Manual AlphaFold Server steps" in result.output
+    assert "FoldForge stopped here" in result.output
     assert "--remote-debugging-port" not in result.output
     assert (
         json.loads((out_dir / "alphafold_server.json").read_text(encoding="utf-8"))[0]["dialect"]
         == "alphafoldserver"
     )
     assert (out_dir / "events.jsonl").exists()
+
+
+def test_submit_defaults_upload_json_to_downloads(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runner = CliRunner()
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    upload_json = tmp_path / "home" / "Downloads" / "simple_protein.afserver.json"
+
+    result = runner.invoke(
+        app,
+        ["submit", str(FIXTURES / "simple_protein.yaml"), "--dry-run"],
+    )
+
+    assert result.exit_code == 0
+    assert f"Upload JSON absolute path: {upload_json}" in result.output
+    assert json.loads(upload_json.read_text(encoding="utf-8"))[0]["dialect"] == "alphafoldserver"
 
 
 def test_submit_chrome_dry_run_prepares_upload_and_prints_command(
@@ -1419,18 +1748,15 @@ def test_submit_chrome_dry_run_prepares_upload_and_prints_command(
     )
 
     assert result.exit_code == 0
-    assert "Browser backend: chrome" in result.output
-    assert f"Persistent browser profile: {profile_dir}" in result.output
-    assert "Chrome profile directory: Profile 1" in result.output
-    # Normal Chrome mode does not print a CDP launch command.
-    assert "Chrome automation profile" in result.output
-    assert "Chrome executable" in result.output
-    assert "If Google login is needed" in result.output
-    # CDP endpoint and --remote-debugging-port are irrelevant for the normal Chrome path.
+    assert "Manual AlphaFold Server steps" in result.output
+    assert "browser automation options are ignored" in result.output
+    assert "Chrome user-data-dir" not in result.output
+    assert "Chrome profile directory" not in result.output
+    assert "Chrome executable" not in result.output
     assert "--remote-debugging-port" not in result.output
 
 
-def test_submit_connect_only_dry_run_skips_browser_launch_message(tmp_path: Path) -> None:
+def test_submit_connect_only_dry_run_is_manual_handoff(tmp_path: Path) -> None:
     runner = CliRunner()
 
     result = runner.invoke(
@@ -1448,7 +1774,9 @@ def test_submit_connect_only_dry_run_skips_browser_launch_message(tmp_path: Path
     )
 
     assert result.exit_code == 0
-    assert "Connect-only mode: FoldForge will not launch a browser" in result.output
+    assert "Manual AlphaFold Server steps" in result.output
+    assert "FoldForge stopped here" in result.output
+    assert "Connect-only mode" not in result.output
 
 
 def test_submit_json_chrome_dry_run_uses_existing_upload_json(tmp_path: Path) -> None:
@@ -1489,13 +1817,15 @@ def test_submit_json_chrome_dry_run_uses_existing_upload_json(tmp_path: Path) ->
     )
 
     assert result.exit_code == 0
-    assert "prepared AlphaFold Server submit session" in result.output
-    assert "Browser backend: chrome" in result.output
+    assert "prepared AlphaFold Server manual upload" in result.output
+    assert "Manual AlphaFold Server steps" in result.output
     assert (
         json.loads((out_dir / "alphafold_server.json").read_text(encoding="utf-8"))[0]["name"]
         == "from_json"
     )
-    assert "submit_json_session_prepared" in (out_dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "manual_submit_json_session_prepared" in (out_dir / "events.jsonl").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_submit_dry_run_rejects_existing_artifacts_without_force(
@@ -1550,17 +1880,16 @@ def test_submit_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
     assert "does not support SMILES" in result.output
 
 
-def test_submit_reports_carbonyl_exit_before_cdp(
+def test_submit_carbonyl_option_does_not_launch_browser(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runner = CliRunner()
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(cli_module, "find_carbonyl_executable", lambda executable: executable)
     monkeypatch.setattr(
-        submit_module,
-        "launch_submit_carbonyl_session",
-        lambda command, terminal_window=False: _ExitedProcess(),
+        cli_module,
+        "_find_carbonyl_or_exit",
+        lambda executable: pytest.fail("manual submit should not resolve Carbonyl"),
     )
 
     result = runner.invoke(
@@ -1575,11 +1904,6 @@ def test_submit_reports_carbonyl_exit_before_cdp(
         ],
     )
 
-    assert result.exit_code == 2
-    assert "browser error" in result.output
-    assert "Carbonyl exited before login with code 4" in result.output
-
-
-class _ExitedProcess:
-    def poll(self) -> int | None:
-        return 4
+    assert result.exit_code == 0
+    assert "Manual AlphaFold Server steps" in result.output
+    assert "browser automation options are ignored" in result.output

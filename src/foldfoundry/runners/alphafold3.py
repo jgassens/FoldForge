@@ -14,7 +14,7 @@ CONTAINER_MODEL_DIR = "/root/models"
 CONTAINER_DATABASE_DIR = "/root/public_databases"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Af3DryRun:
     """Prepared AlphaFold 3 dry-run artifacts and command."""
 
@@ -96,10 +96,10 @@ def render_af3_docker_command(
 
 def _select_run_dir(spec: FoldSpec, output_dir: Path | None) -> Path:
     if output_dir is not None:
-        return output_dir
+        return output_dir.expanduser().resolve()
     if spec.run.output_dir is not None:
-        return Path(spec.run.output_dir)
-    return Path("runs") / spec.name
+        return Path(spec.run.output_dir).expanduser().resolve()
+    return (Path("runs") / spec.name).resolve()
 
 
 def _required(value: str | None, field_name: str) -> str:

@@ -17,7 +17,7 @@ DEFAULT_SOURCE_ORDER = ("local", "uniprot", "ncbi", "rcsb")
 PUBLIC_SOURCES = frozenset({"uniprot", "ncbi", "rcsb"})
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MultiSourceResult:
     """Candidate results plus non-fatal source warnings."""
 

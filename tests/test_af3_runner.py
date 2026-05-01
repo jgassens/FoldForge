@@ -44,8 +44,20 @@ def test_prepare_dry_run_uses_yaml_output_dir(
 
     dry_run = prepare_af3_dry_run(spec, force=True)
 
-    assert dry_run.run_dir == Path("runs/from_yaml")
-    assert dry_run.input_json == Path("runs/from_yaml/input.json")
+    assert dry_run.run_dir == tmp_path / "runs" / "from_yaml"
+    assert dry_run.input_json == tmp_path / "runs" / "from_yaml" / "input.json"
+
+
+def test_prepare_dry_run_resolves_default_run_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    spec = load_fold_spec(FIXTURES / "af3_dry_run.yaml")
+
+    dry_run = prepare_af3_dry_run(spec, force=True)
+
+    assert dry_run.run_dir == tmp_path / "runs" / "dry_run_protein"
+    assert f"{dry_run.run_dir}:/root/af_input:ro" in dry_run.command
 
 
 def test_dry_run_requires_model_and_database_dirs() -> None:

@@ -30,6 +30,14 @@ class ResultParseError(FoldFoundryError):
     """Raised when backend results cannot be parsed."""
 
 
+class StructureError(FoldFoundryError):
+    """Raised when a structure file or its metadata cannot be inspected."""
+
+
+class GraftError(FoldFoundryError):
+    """Raised when a source-frame graft cannot be prepared or applied."""
+
+
 _UNION_LABELS = {"protein", "dna", "rna", "ligand"}
 
 

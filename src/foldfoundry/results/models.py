@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PredictionSummary:
     """Normalized summary for one backend prediction sample."""
 
@@ -24,7 +24,7 @@ class PredictionSummary:
     is_top_ranked: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class FoldResultSummary:
     """Normalized summary for one completed backend run directory."""
 

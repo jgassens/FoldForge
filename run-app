@@ -4,12 +4,20 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/bin:$PATH"
 
-if [[ -x "./dist/foldforge" ]]; then
+if [[ "$#" -eq 0 && "${FOLDFORGE_FORCE_CLI:-0}" != "1" && -x "./script/build_and_run.sh" ]]; then
+  exec ./script/build_and_run.sh
+fi
+
+if [[ "${FOLDFORGE_USE_DIST:-0}" == "1" && -x "./dist/foldforge" ]]; then
   exec ./dist/foldforge "$@"
 fi
 
 if ! command -v uv >/dev/null 2>&1; then
-  echo "run-app: dist/foldforge was not found and uv is not on PATH." >&2
+  if [[ -x "./dist/foldforge" ]]; then
+    echo "run-app: uv is not on PATH; falling back to dist/foldforge." >&2
+    exec ./dist/foldforge "$@"
+  fi
+  echo "run-app: uv is not on PATH and dist/foldforge was not found." >&2
   echo "run-app: build the executable with:" >&2
   echo "run-app:   uv sync --group packaging" >&2
   echo "run-app:   uv run pyinstaller packaging/foldforge.spec" >&2
@@ -17,4 +25,4 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 127
 fi
 
-exec env PYTHONPATH=src uv run --no-sync foldforge "$@"
+exec env PYTHONPATH=src uv run --no-sync python -m foldfoundry.launcher "$@"

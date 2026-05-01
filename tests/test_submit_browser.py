@@ -46,6 +46,7 @@ class FakeAutomation:
             list(login_required) if isinstance(login_required, list) else [login_required]
         )
         self.calls: list[str] = []
+        self.uploaded_paths: list[Path] = []
         self.closed = False
 
     def connect(self, endpoint: str) -> None:
@@ -69,6 +70,7 @@ class FakeAutomation:
         self.calls.append(f"wait_until_upload_ready:{timeout_seconds}:{poll_seconds}")
 
     def upload_json(self, json_path: Path) -> None:
+        self.uploaded_paths.append(json_path)
         self.calls.append(f"upload:{json_path.name}")
 
     def submit(self) -> None:
@@ -106,7 +108,7 @@ def test_prepare_submit_session_writes_upload_command_and_events(tmp_path: Path)
     events = session.events_jsonl.read_text(encoding="utf-8")
 
     assert upload[0]["dialect"] == "alphafoldserver"
-    assert session.cdp_endpoint == "http://localhost:9333"
+    assert session.cdp_endpoint == "http://127.0.0.1:9333"
     assert session.timeout_seconds == 1800
     assert session.downloads_dir.is_dir()
     assert profile_dir.is_dir()
@@ -135,7 +137,7 @@ def test_prepare_submit_session_can_target_chrome_connect_only(tmp_path: Path) -
     )
 
     assert session.browser == "chrome"
-    assert session.cdp_endpoint == "http://localhost:9444"
+    assert session.cdp_endpoint == "http://127.0.0.1:9444"
     assert session.profile_dir == profile_dir
     assert session.profile_directory == "Profile 1"
     assert not session.launch_browser
@@ -144,8 +146,8 @@ def test_prepare_submit_session_can_target_chrome_connect_only(tmp_path: Path) -
     assert "--profile-directory=Profile 1" in session.browser_command
     assert session.login_browser_command == []
     assert (
-        session.login_prompt == "Log in to Google in the normal Chrome window. "
-        "When AlphaFold Server shows the Server page, quit that Chrome window "
+        session.login_prompt == "Use the normal Chrome window to reach the AlphaFold Server page. "
+        "Log in to Google there if needed. When the Server page is open, quit Chrome fully "
         "and press Enter here..."
     )
     assert session.chrome_executable == (
@@ -155,31 +157,85 @@ def test_prepare_submit_session_can_target_chrome_connect_only(tmp_path: Path) -
 
 def test_prepare_submit_session_chrome_normal_mode_keeps_dry_run_command(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Normal Chrome mode keeps an equivalent command for dry-run diagnostics."""
     spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+    submit_profile = tmp_path / "foldforge-chrome-profile"
+    monkeypatch.setattr(
+        "foldfoundry.browser.submit.default_chrome_submit_profile_dir",
+        lambda: submit_profile,
+    )
+    monkeypatch.setattr(
+        "foldfoundry.browser.submit.default_chrome_profile_directory",
+        lambda profile_dir: "Profile 2",
+    )
 
     session = prepare_submit_session(
         spec,
         source_job=FIXTURES / "simple_protein.yaml",
         output_dir=tmp_path / "submit",
         browser="chrome",
-        profile_dir=tmp_path / "chrome-profile",
     )
 
     assert session.browser == "chrome"
     assert session.launch_browser
+    assert not session.login_uses_system_profile
+    assert session.profile_dir == submit_profile
+    assert session.profile_directory == "Profile 2"
     assert "--remote-debugging-port=9222" in session.browser_command
-    assert f"--user-data-dir={tmp_path / 'chrome-profile'}" in session.browser_command
+    assert f"--user-data-dir={session.profile_dir}" in session.browser_command
+    assert "--profile-directory=Profile 2" in session.browser_command
     assert "--remote-debugging-port" not in " ".join(session.login_browser_command)
-    assert f"--user-data-dir={tmp_path / 'chrome-profile'}" in session.login_browser_command
-    assert session.chrome_executable is None  # Playwright will use channel="chrome"
+    assert f"--user-data-dir={submit_profile}" in session.login_browser_command
+    assert "--profile-directory=Profile 2" in session.login_browser_command
+    assert session.chrome_executable is None  # Chrome helper resolves the default binary.
 
 
-def test_run_submit_session_chrome_bootstraps_normal_login_before_upload(
+def test_prepare_submit_session_rejects_normal_chrome_profile(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+    system_profile = tmp_path / "system-chrome"
+    monkeypatch.setattr(
+        "foldfoundry.browser.submit.default_chrome_profile_dir",
+        lambda: system_profile,
+    )
+
+    with pytest.raises(ExportError, match="normal system profile"):
+        prepare_submit_session(
+            spec,
+            source_job=FIXTURES / "simple_protein.yaml",
+            output_dir=tmp_path / "submit",
+            browser="chrome",
+            profile_dir=system_profile,
+        )
+
+
+def test_prepare_submit_session_chrome_explicit_profile_uses_it_for_login(
     tmp_path: Path,
 ) -> None:
-    """Chrome uses a normal login window before Playwright upload automation."""
+    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+    profile_dir = tmp_path / "chrome-profile"
+
+    session = prepare_submit_session(
+        spec,
+        source_job=FIXTURES / "simple_protein.yaml",
+        output_dir=tmp_path / "submit",
+        browser="chrome",
+        profile_dir=profile_dir,
+    )
+
+    assert not session.login_uses_system_profile
+    assert session.profile_dir == profile_dir
+    assert f"--user-data-dir={profile_dir}" in session.login_browser_command
+
+
+def test_run_submit_session_chrome_uses_normal_login_before_automation(
+    tmp_path: Path,
+) -> None:
+    """Chrome login happens before any Playwright-controlled Chrome launch."""
     spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
     session = prepare_submit_session(
         spec,
@@ -193,6 +249,7 @@ def test_run_submit_session_chrome_bootstraps_normal_login_before_upload(
     class OrderTrackingAutomation(FakeAutomation):
         def connect(self, endpoint: str) -> None:
             call_order.append("connect")
+            super().connect(endpoint)
 
         def manual_login_required(self) -> bool:
             call_order.append("login_check")
@@ -210,27 +267,91 @@ def test_run_submit_session_chrome_bootstraps_normal_login_before_upload(
                 poll_seconds=poll_seconds,
             )
 
+    automation = OrderTrackingAutomation(login_required=False)
+
     result = run_submit_session(
         session,
-        automation=OrderTrackingAutomation(login_required=[True, False]),
+        automation=automation,
         login_launcher=lambda command: call_order.append("normal_login_launch") or FakeProcess([0]),
+        chrome_launcher=lambda command: (
+            call_order.append("chrome_cdp_launch") or FakeProcess([None])
+        ),
         input_func=lambda prompt: call_order.append("login_prompt") or "",
         notify_func=lambda prompt: call_order.append("login_notice"),
     )
 
-    assert call_order[0] == "connect"
-    assert call_order[1] == "login_check"
-    assert call_order[2] == "normal_login_launch"
-    assert call_order[3] == "login_prompt"
-    assert call_order[4] == "connect"
-    assert "wait_until_upload_ready" in call_order
+    assert call_order[:4] == [
+        "normal_login_launch",
+        "login_prompt",
+        "chrome_cdp_launch",
+        "connect",
+    ]
+    assert "login_check" in call_order
+    assert "wait_until_upload_ready" not in call_order
+    assert automation.uploaded_paths == [session.upload_json.resolve()]
     assert result.downloaded_zip is not None
     events = session.events_jsonl.read_text(encoding="utf-8")
     assert "normal_chrome_login_started" in events
     assert "authenticated_chrome_ready" in events
+    assert "upload_json_ready" in events
 
 
-def test_run_submit_session_chrome_skips_login_prompt_when_authenticated(
+def test_run_submit_session_chrome_waits_after_normal_login_if_upload_is_not_ready(
+    tmp_path: Path,
+) -> None:
+    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+    session = prepare_submit_session(
+        spec,
+        source_job=FIXTURES / "simple_protein.yaml",
+        output_dir=tmp_path / "submit",
+        browser="chrome",
+        profile_dir=tmp_path / "chrome-profile",
+    )
+    automation = FakeAutomation(login_required=True)
+
+    run_submit_session(
+        session,
+        automation=automation,
+        login_launcher=lambda command: FakeProcess([0]),
+        chrome_launcher=lambda command: FakeProcess([None]),
+        input_func=lambda prompt: "",
+        notify_func=lambda prompt: None,
+    )
+
+    assert "wait_until_upload_ready:60.0" in " ".join(automation.calls)
+    assert automation.uploaded_paths == [session.upload_json.resolve()]
+
+
+def test_run_submit_session_chrome_uses_absolute_upload_path_after_login(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
+    session = prepare_submit_session(
+        spec,
+        source_job=FIXTURES / "simple_protein.yaml",
+        output_dir=Path("submit"),
+        browser="chrome",
+        profile_dir=Path("chrome-profile"),
+    )
+    automation = FakeAutomation(login_required=False)
+
+    result = run_submit_session(
+        session,
+        automation=automation,
+        login_launcher=lambda command: FakeProcess([0]),
+        chrome_launcher=lambda command: FakeProcess([None]),
+        input_func=lambda prompt: "",
+        notify_func=lambda prompt: None,
+    )
+
+    assert session.upload_json == tmp_path / "submit" / "alphafold_server.json"
+    assert automation.uploaded_paths == [tmp_path / "submit" / "alphafold_server.json"]
+    assert result.upload_json == tmp_path / "submit" / "alphafold_server.json"
+
+
+def test_run_submit_session_chrome_always_uses_normal_window_before_automation(
     tmp_path: Path,
 ) -> None:
     spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
@@ -246,35 +367,15 @@ def test_run_submit_session_chrome_skips_login_prompt_when_authenticated(
     result = run_submit_session(
         session,
         automation=FakeAutomation(login_required=False),
+        login_launcher=lambda command: FakeProcess([0]),
+        chrome_launcher=lambda command: FakeProcess([None]),
         input_func=lambda prompt: prompts.append(prompt) or "",
         notify_func=lambda prompt: prompts.append(prompt),
     )
 
-    assert prompts == []
+    assert prompts == [session.login_prompt]
     assert result.downloaded_zip is not None
     assert "manual_login_wait_skipped" in session.events_jsonl.read_text(encoding="utf-8")
-
-
-def test_chrome_persistent_context_omits_warning_bar_flags(tmp_path: Path) -> None:
-    spec = load_fold_spec(FIXTURES / "simple_protein.yaml")
-    session = prepare_submit_session(
-        spec,
-        source_job=FIXTURES / "simple_protein.yaml",
-        output_dir=tmp_path / "submit",
-        browser="chrome",
-        profile_dir=tmp_path / "chrome-profile",
-    )
-    automation = PlaywrightSubmitAutomation(session)
-    fake_playwright = _FakePlaywright()
-    automation._playwright = fake_playwright  # noqa: SLF001
-
-    automation._launch_chrome_persistent_context()  # noqa: SLF001
-
-    kwargs = fake_playwright.chromium.launch_kwargs
-    assert "--disable-blink-features=AutomationControlled" not in kwargs["args"]
-    assert kwargs["ignore_default_args"] == ["--enable-automation", "--no-sandbox"]
-    assert kwargs["chromium_sandbox"] is True
-    assert kwargs["channel"] == "chrome"
 
 
 def test_manual_login_required_when_upload_control_never_appears(
@@ -290,7 +391,7 @@ def test_manual_login_required_when_upload_control_never_appears(
         profile_dir=tmp_path / "chrome-profile",
     )
     automation = PlaywrightSubmitAutomation(session)
-    automation._page = _FakePage()  # noqa: SLF001
+    automation._page = _FakePage()
     monotonic_values = iter(
         [
             0.0,
@@ -322,7 +423,7 @@ def test_manual_login_required_prefers_sign_in_text_over_upload_control(
         profile_dir=tmp_path / "chrome-profile",
     )
     automation = PlaywrightSubmitAutomation(session)
-    automation._page = _FakePage()  # noqa: SLF001
+    automation._page = _FakePage()
     monkeypatch.setattr(automation, "_has_enabled_control_passive", lambda names: True)
     monkeypatch.setattr(automation, "_page_text", lambda page: "Sign in with Google")
 
@@ -345,7 +446,7 @@ def test_manual_login_required_ignores_upload_json_faq_text(
         profile_dir=tmp_path / "chrome-profile",
     )
     automation = PlaywrightSubmitAutomation(session)
-    automation._page = _FakePage()  # noqa: SLF001
+    automation._page = _FakePage()
     monotonic_values = iter(
         [
             0.0,
@@ -381,7 +482,7 @@ def test_wait_until_upload_ready_polls_passive_page_state(
         profile_dir=tmp_path / "chrome-profile",
     )
     automation = PlaywrightSubmitAutomation(session)
-    automation._page = _FakePage()  # noqa: SLF001
+    automation._page = _FakePage()
     states = iter(
         [
             SubmitPageState("login_required", "login_url", "https://accounts.google.com"),
@@ -507,9 +608,9 @@ def test_run_submit_session_retries_cdp_and_runs_automation(tmp_path: Path) -> N
     assert prompts == ["Log in to Google in the Carbonyl window, then press Enter to continue..."]
     assert sleeps == [0.25, 0.25]
     assert automation.calls == [
-        "connect:http://localhost:9222",
-        "connect:http://localhost:9222",
-        "connect:http://localhost:9222",
+        "connect:http://127.0.0.1:9222",
+        "connect:http://127.0.0.1:9222",
+        "connect:http://127.0.0.1:9222",
         "upload:alphafold_server.json",
         "submit",
         "poll:30.0:28800.0",
@@ -541,7 +642,7 @@ def test_run_submit_session_connect_only_skips_browser_launch(tmp_path: Path) ->
 
     assert result.downloaded_zip == session.output_dir / "results.zip"
     assert prompts == []
-    assert automation.calls[0] == "connect:http://localhost:9222"
+    assert automation.calls[0] == "connect:http://127.0.0.1:9222"
     assert "browser_launch_skipped" in session.events_jsonl.read_text(encoding="utf-8")
 
 
@@ -584,7 +685,7 @@ def test_status_filter_labels_do_not_count_as_job_failure() -> None:
 def test_open_saved_draft_accepts_preview_or_confirm_controls(tmp_path: Path) -> None:
     session = _prepared_session(tmp_path)
     automation = PlaywrightSubmitAutomation(session)
-    automation._page = _FakePage()  # noqa: SLF001
+    automation._page = _FakePage()
     waited_for: list[tuple[str, ...]] = []
 
     def fake_wait_for_enabled_control(
@@ -594,9 +695,9 @@ def test_open_saved_draft_accepts_preview_or_confirm_controls(tmp_path: Path) ->
     ) -> None:
         waited_for.append(names)
 
-    automation._wait_for_enabled_control = fake_wait_for_enabled_control  # type: ignore[method-assign]  # noqa: SLF001
+    automation._wait_for_enabled_control = fake_wait_for_enabled_control  # type: ignore[method-assign]
 
-    automation._open_saved_draft()  # noqa: SLF001
+    automation._open_saved_draft()
 
     assert waited_for == [
         ("Continue and preview job", "Confirm and submit job", "Submit job", "Submit")
@@ -642,22 +743,3 @@ class _FakeLocator:
 
     def click(self, *, timeout: int) -> None:
         return None
-
-
-class _FakePlaywright:
-    def __init__(self) -> None:
-        self.chromium = _FakeChromium()
-
-
-class _FakeChromium:
-    def __init__(self) -> None:
-        self.launch_kwargs: dict[str, object] = {}
-
-    def launch_persistent_context(self, user_data_dir: str, **kwargs: object) -> "_FakeContext":
-        self.launch_kwargs = kwargs
-        return _FakeContext()
-
-
-class _FakeContext:
-    def __init__(self) -> None:
-        self.pages = [_FakePage()]
