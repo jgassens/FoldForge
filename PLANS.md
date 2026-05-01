@@ -69,6 +69,67 @@ a protein construct has been chosen and a DNA expression strategy is needed.
 FoldFoundry's valuable near-term layer is protein construct design before
 structure prediction, not DNA design.
 
+## Symmetry-Preserving Graft Module
+
+Long-form design document: `docs/design/symmetry_preserving_graft.md`.
+
+This feature is implemented as a first-party FoldForge module:
+`src/foldfoundry/modules/symmetry_graft/`.
+
+FoldForge core owns:
+
+1. Module discovery and loading.
+2. CLI, workflow, artifact, and report registration hooks.
+3. Shared config, logging, error, and output conventions.
+
+The `symmetry_graft` module owns:
+
+1. Gemmi, NumPy, and optional Biotite dependency use.
+2. PDB/mmCIF IO and normalized atom/residue indexing.
+3. Biological assembly, NCS, crystal packing, and deposited-coordinate
+   inspection.
+4. Biological assembly expansion.
+5. Kabsch fitting and source-frame graft atom replacement.
+6. Future graft specs, packing shells, clash/contact reports, and model-backend
+   handoff.
+
+No symmetry or grafting code should live in root `structures/` or `grafting/`
+packages. No `symmetry` or `graft` command should be wired directly in root
+`cli.py`; the module registers those command groups through
+`ModuleContext.cli`.
+
+Implementation milestones:
+
+1. Module-host boundary.
+   - Keep `symmetry` and `graft` as module-owned CLI groups.
+   - Register `symmetry_preserving_graft`, `engineered_asu_cif`,
+     `engineered_assembly_cif`, `engineered_packing_shell_cif`, and
+     `symmetry_report_json` through module registries.
+   - Keep Gemmi/NumPy/Biotite out of required root runtime dependencies; expose
+     them through the symmetry-graft optional extra and dev/test dependencies.
+2. Symmetry inspection and reporting.
+   - Detect mmCIF biological assemblies, PDB BIOMT, mmCIF/PDB NCS, crystal
+     unit-cell/space-group metadata, and deposited-coordinate fallback.
+   - Expose `foldforge symmetry inspect STRUCTURE --json --out report.json`.
+3. Kabsch graft into source frame.
+   - Add anchor mapping, rigid fitting, transform application, and strict
+     scaffold-preservation tests without requiring any model backend.
+4. Biological assembly expansion.
+   - Apply original biological assembly operators to source-frame atom records.
+   - Write a minimal mmCIF via `foldforge symmetry expand`.
+   - Verify deterministic fixtures and use real RCSB structures such as `2MS2`
+     only as smoke tests, not as structure-specific code paths.
+5. Crystal packing shell.
+   - Generate bounded packing shells by cutoff around edited atoms.
+6. Clash/contact report.
+   - Add intra-ASU and symmetry-mate clash/contact checks, cutpoint summaries,
+     graft RMSD, and structured warnings.
+7. Model-backend integration.
+   - Add `ModelJobSpec` bundles without making AlphaFold, ColabFold, Chai,
+     Boltz, OpenFold, or any remote service mandatory.
+8. GUI integration.
+   - Add a thin Swift module/controller only after the CLI-backed module works.
+
 ### Roadmap Phases
 
 #### Phase 1: Core Engine And UI Boundary

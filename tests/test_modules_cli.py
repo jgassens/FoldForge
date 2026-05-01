@@ -23,6 +23,15 @@ def test_modules_list_includes_example_module_metadata() -> None:
     assert "hello-module" in result.output
 
 
+def test_modules_list_includes_symmetry_graft_module_metadata() -> None:
+    result = CliRunner().invoke(app, ["modules", "list"])
+
+    assert result.exit_code == 0
+    assert "symmetry_graft" in result.output
+    assert "loaded" in result.output
+    assert "graft, symmetry" in result.output
+
+
 def test_modules_info_includes_registrations() -> None:
     result = CliRunner().invoke(app, ["modules", "info", "example_hello"])
 
@@ -33,6 +42,19 @@ def test_modules_info_includes_registrations() -> None:
     assert "Workflows: example_hello.ping" in result.output
     assert "Artifacts: example_hello.ping_artifact" in result.output
     assert "Reports: example_hello.ping_report" in result.output
+
+
+def test_modules_info_includes_symmetry_graft_registrations() -> None:
+    result = CliRunner().invoke(app, ["modules", "info", "symmetry_graft"])
+
+    assert result.exit_code == 0
+    assert "Display name: Symmetry-Preserving Graft" in result.output
+    assert "Dependencies: gemmi, numpy" in result.output
+    assert "Optional dependencies: biotite" in result.output
+    assert "CLI groups: graft, symmetry" in result.output
+    assert "Workflows: symmetry_preserving_graft" in result.output
+    assert "engineered_asu_cif" in result.output
+    assert "Reports: symmetry_report_json" in result.output
 
 
 def test_modules_info_unknown_module_fails_cleanly() -> None:

@@ -17,13 +17,23 @@ dependencies = [
   "typer>=0.12",
 ]
 
+[project.optional-dependencies]
+symmetry-graft = [
+  "biotite>=1.6.0",
+  "gemmi>=0.7.0",
+  "numpy>=2.0",
+]
+
 [project.scripts]
 foldforge = "foldfoundry.launcher:main"
 foldfoundry = "foldfoundry.cli:main"
 
 [dependency-groups]
 dev = [
+  "biotite>=1.6.0",
+  "gemmi>=0.7.0",
   "mypy>=1.10",
+  "numpy>=2.0",
   "pytest>=8.2",
   "pytest-cov>=6.0",
   "ruff>=0.5",

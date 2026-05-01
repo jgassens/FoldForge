@@ -19,7 +19,10 @@ from foldfoundry.modules.errors import (
 )
 
 ENTRY_POINT_GROUP = "foldforge.modules"
-BUILTIN_MODULES: tuple[str, ...] = ("foldfoundry.modules.example_hello.plugin:module",)
+BUILTIN_MODULES: tuple[str, ...] = (
+    "foldfoundry.modules.example_hello.plugin:module",
+    "foldfoundry.modules.symmetry_graft.plugin:module",
+)
 
 ModuleStatus = Literal["loaded", "disabled", "failed"]
 ModuleSource = Literal["builtin", "entry_point", "local_path"]

@@ -24,12 +24,27 @@ def test_builtin_module_discovery_loads_example_hello() -> None:
     ctx = _module_context(app)
 
     loaded = load_builtin_modules(ctx)
+    by_name = {module.name: module for module in loaded}
 
-    assert [(module.name, module.status) for module in loaded] == [("example_hello", "loaded")]
-    assert loaded[0].cli_groups == ["hello-module"]
+    assert by_name["example_hello"].status == "loaded"
+    assert by_name["example_hello"].cli_groups == ["hello-module"]
     assert ctx.workflows.list_for_module("example_hello")[0].name == "example_hello.ping"
     assert ctx.artifacts.list_for_module("example_hello")[0].name == ("example_hello.ping_artifact")
     assert ctx.reports.list_for_module("example_hello")[0].name == ("example_hello.ping_report")
+
+
+def test_builtin_module_discovery_loads_symmetry_graft() -> None:
+    app = typer.Typer()
+    ctx = _module_context(app)
+
+    loaded = load_builtin_modules(ctx)
+    by_name = {module.name: module for module in loaded}
+
+    assert by_name["symmetry_graft"].status == "loaded"
+    assert by_name["symmetry_graft"].cli_groups == ["graft", "symmetry"]
+    assert ctx.workflows.list_for_module("symmetry_graft")[0].name == ("symmetry_preserving_graft")
+    assert ctx.artifacts.get("engineered_asu_cif").module_name == "symmetry_graft"
+    assert ctx.reports.get("symmetry_report_json").module_name == "symmetry_graft"
 
 
 def test_builtin_module_cli_group_is_registered() -> None:
