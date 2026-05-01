@@ -49,6 +49,7 @@ from foldfoundry.builder import (
     format_preview,
     infer_sequence_queries,
 )
+from foldfoundry.cli_modules import build_modules_app, create_module_host
 from foldfoundry.config import (
     NCBI_EMAIL_NAMES,
     local_config_value,
@@ -97,6 +98,8 @@ vault_app = typer.Typer(help="Inspect local login helper behavior.")
 registry_app = typer.Typer(help="Manage local/private protein sequences.")
 app.add_typer(vault_app, name="vault")
 app.add_typer(registry_app, name="registry")
+module_host = create_module_host(app)
+app.add_typer(build_modules_app(module_host), name="modules")
 console = Console(soft_wrap=True)
 err_console = Console(stderr=True, soft_wrap=True)
 
