@@ -16,6 +16,9 @@ PROFILE_ENV_VAR = "FOLDFORGE_HPC_PROFILE_PATH"
 DEFAULT_PROFILE_PATH = Path("~/.foldforge/hpc-profiles.yaml")
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+_SSH_TARGET_RE = re.compile(r"^[A-Za-z0-9_.-]+(@[A-Za-z0-9_.-]+)?$")
+_SSH_CONTROL_PATH_RE = re.compile(r"^[A-Za-z0-9_.%:@~/-]+$")
+_SSH_CONTROL_PERSIST_RE = re.compile(r"^[A-Za-z0-9]+$")
 _MODULE_RE = re.compile(r"^[A-Za-z0-9_.+/-]+$")
 _TIME_RE = re.compile(r"^([0-9]+-)?[0-9]{1,2}:[0-9]{2}(:[0-9]{2})?$")
 _MEMORY_RE = re.compile(r"^[0-9]+[KMGTP]?$")
@@ -48,7 +51,12 @@ class HpcProfile(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    ssh_target: str
+    ssh_target: str = "ganymede2"
+    ssh_alias: str | None = None
+    ssh_user: str | None = None
+    ssh_host: str | None = None
+    ssh_control_path: str | None = "~/.foldforge/ssh/cm-%C"
+    ssh_control_persist: str = "30m"
     remote_work_root: str
     scratch_root: str = "~/scratch"
     partition: str
@@ -83,7 +91,6 @@ class HpcProfile(BaseModel):
     )
 
     @field_validator(
-        "ssh_target",
         "partition",
         "account",
         "qos",
@@ -98,6 +105,34 @@ class HpcProfile(BaseModel):
             return None
         if not _NAME_RE.fullmatch(value):
             raise ValueError(f"{value!r} must match {_NAME_RE.pattern}")
+        return value
+
+    @field_validator("ssh_target", "ssh_alias", "ssh_user", "ssh_host")
+    @classmethod
+    def validate_ssh_names(cls, value: str | None) -> str | None:
+        """Validate SSH aliases and user@host targets without allowing shell syntax."""
+        if value is None:
+            return None
+        if not _SSH_TARGET_RE.fullmatch(value):
+            raise ValueError(f"{value!r} must match {_SSH_TARGET_RE.pattern}")
+        return value
+
+    @field_validator("ssh_control_path")
+    @classmethod
+    def validate_ssh_control_path(cls, value: str | None) -> str | None:
+        """Validate local SSH ControlPath syntax."""
+        if value is None:
+            return None
+        if not _SSH_CONTROL_PATH_RE.fullmatch(value):
+            raise ValueError(f"{value!r} must match {_SSH_CONTROL_PATH_RE.pattern}")
+        return value
+
+    @field_validator("ssh_control_persist")
+    @classmethod
+    def validate_ssh_control_persist(cls, value: str) -> str:
+        """Validate SSH ControlPersist duration syntax used in profile data."""
+        if not _SSH_CONTROL_PERSIST_RE.fullmatch(value):
+            raise ValueError(f"{value!r} must match {_SSH_CONTROL_PERSIST_RE.pattern}")
         return value
 
     @field_validator("time")
@@ -168,6 +203,12 @@ class HpcProfile(BaseModel):
     @model_validator(mode="after")
     def validate_af3_shape(self) -> HpcProfile:
         """Reject fields that are ambiguous for the AF3 v1 runner."""
+        if (self.ssh_user is None) != (self.ssh_host is None):
+            raise ValueError("ssh_user and ssh_host must be provided together")
+        if self.ssh_user and "@" in self.ssh_user:
+            raise ValueError("ssh_user must not contain @; use ssh_target for user@host")
+        if self.ssh_host and "@" in self.ssh_host:
+            raise ValueError("ssh_host must not contain @")
         if self.cpus_per_gpu is not None:
             raise ValueError(
                 "cpus_per_gpu is not supported for the AF3 HPC runner; use cpus_per_task"
@@ -180,6 +221,15 @@ class HpcProfile(BaseModel):
         if self.requeue and not self.preempt_policy_acknowledged:
             raise ValueError("requeue requires explicit preempt_policy_acknowledged: true")
         return self
+
+    @property
+    def resolved_ssh_target(self) -> str:
+        """Return the SSH alias or user@host target FoldForge should execute."""
+        if self.ssh_alias:
+            return self.ssh_alias
+        if self.ssh_user and self.ssh_host:
+            return f"{self.ssh_user}@{self.ssh_host}"
+        return self.ssh_target
 
     @property
     def resolved_gpu_type(self) -> str | None:
@@ -274,6 +324,11 @@ def profile_snapshot_yaml(profile: HpcProfile) -> str:
 def _builtin_payload() -> dict[str, Any]:
     base = {
         "ssh_target": "ganymede2",
+        "ssh_alias": None,
+        "ssh_user": None,
+        "ssh_host": None,
+        "ssh_control_path": "~/.foldforge/ssh/cm-%C",
+        "ssh_control_persist": "30m",
         "remote_work_root": "/groups/<pi-name>/foldforge/runs",
         "scratch_root": "~/scratch",
         "nodes": 1,

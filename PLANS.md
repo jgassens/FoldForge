@@ -568,8 +568,11 @@ Implementation steps:
    `~/scratch` copy-in/run/copy-out/cleanup, Apptainer `--nv`, and read-only
    model/database binds.
 6. Add the thin Swift "Submit to G2" workflow over the same CLI commands:
-   Choose FoldSpec, Validate, Prepare Bundle, Doctor, Review Bundle, Submit,
-   Status, Fetch, Summarize.
+   Choose FoldSpec, Validate, Prepare Bundle, Connect to Ganymede2, Doctor,
+   Review Bundle, Submit, Status, Fetch, Summarize. The connect step opens a
+   real terminal-backed SSH session so SSH, not FoldForge, handles password
+   prompts and can establish a short-lived ControlMaster connection with a
+   short hashed `ControlPath` such as `~/.foldforge/ssh/cm-%C`.
 7. Add deterministic tests for profile validation, injection rejection, manifest
    verification, duplicate submit refusal, `sbatch --parsable`, `squeue` to
    `sacct` fallback, additive fetch, cancel, doctor parsing, script rendering,
@@ -584,6 +587,9 @@ Risks:
 - Model/database paths can contain sensitive or site-specific storage details;
   they should be read from local config or the user-supplied run profile and not
   committed as examples with real lab paths.
+- Password-based SSH must stay inside SSH itself. FoldForge may ask for username
+  and host and open a terminal session, but it must not collect, store, pass, or
+  log passwords.
 - AlphaFold 3 may require Apptainer-specific container flags on G2; Docker-style
   local commands should not be copied blindly into SLURM scripts.
 

@@ -65,7 +65,10 @@ from foldfoundry.errors import (
 )
 from foldfoundry.hpc import (
     HpcCommandError,
+    KeychainPasswordAuth,
+    build_ssh_connect_command,
     cancel_submission,
+    connect_profile,
     doctor_profile,
     fetch_submission,
     load_hpc_profiles,
@@ -113,6 +116,11 @@ symmetry_app = typer.Typer(help="Inspect structure symmetry and packing metadata
 app.add_typer(vault_app, name="vault")
 app.add_typer(registry_app, name="registry")
 app.add_typer(hpc_app, name="hpc")
+
+PASSWORD_AUTH_WARNING = (
+    "TESTING ONLY: allow SSH password auth through macOS Keychain/SSH_ASKPASS. "
+    "FoldForge does not read or print the password."
+)
 app.add_typer(symmetry_app, name="symmetry")
 module_host = create_module_host(app)
 app.add_typer(build_modules_app(module_host), name="modules")
@@ -423,7 +431,7 @@ def hpc_list_profiles_command() -> None:
         if profile.gpu_vram_warning is not None:
             warning = f" [yellow]warning:[/] {profile.gpu_vram_warning}"
         console.print(
-            f"{name}\tpartition={profile.partition}\tgres={profile.gres}\tssh={profile.ssh_target}{warning}"
+            f"{name}\tpartition={profile.partition}\tgres={profile.gres}\tssh={profile.resolved_ssh_target}{warning}"
         )
 
 
@@ -479,7 +487,7 @@ def hpc_prepare_command(
             backend=backend,
             force=force,
         )
-    except ExportError as exc:
+    except (ExportError, ValidationError) as exc:
         _exit_export_error(str(exc))
     console.print(f"OK: prepared FoldForge G2 bundle in {bundle.bundle_dir}.")
     console.print(f"Plan: {bundle.plan_json}")
@@ -504,13 +512,31 @@ def hpc_doctor_command(
             help="Also run a short srun/apptainer nvidia-smi probe on the requested partition.",
         ),
     ] = False,
+    allow_password_auth_for_testing: Annotated[
+        bool,
+        typer.Option("--allow-password-auth-for-testing", help=PASSWORD_AUTH_WARNING),
+    ] = False,
+    keychain_service: Annotated[
+        str,
+        typer.Option("--keychain-service", help="macOS Keychain service for test SSH auth."),
+    ] = "foldforge-g2-ssh",
+    keychain_account: Annotated[
+        str | None,
+        typer.Option("--keychain-account", help="macOS Keychain account for test SSH auth."),
+    ] = None,
 ) -> None:
     """SSH to G2 and verify operational prerequisites for a profile."""
     profile = _hpc_profile_or_exit(profile_name)
     try:
         profile.require_concrete_paths()
-        result = doctor_profile(profile, gpu_probe=gpu_probe)
-    except ExportError as exc:
+        password_auth = _hpc_testing_password_auth_or_exit(
+            allow_password_auth_for_testing,
+            keychain_service=keychain_service,
+            keychain_account=keychain_account,
+            profile=profile,
+        )
+        result = doctor_profile(profile, gpu_probe=gpu_probe, password_auth=password_auth)
+    except (ExportError, ValidationError) as exc:
         _exit_export_error(str(exc))
     for check in result.checks:
         state = "OK" if check.ok else "FAIL"
@@ -520,6 +546,57 @@ def hpc_doctor_command(
     if not result.ok:
         raise typer.Exit(1)
     console.print("OK: G2 profile doctor completed.")
+
+
+@hpc_app.command("connect")
+def hpc_connect_command(
+    profile_name: Annotated[
+        str,
+        typer.Option("--profile", help="HPC profile name from ~/.foldforge/hpc-profiles.yaml."),
+    ] = "ganymede2",
+    user: Annotated[
+        str | None,
+        typer.Option("--user", help="SSH username to use instead of the profile target."),
+    ] = None,
+    host: Annotated[
+        str | None,
+        typer.Option("--host", help="SSH host to use instead of the profile target."),
+    ] = None,
+    target: Annotated[
+        str | None,
+        typer.Option(
+            "--target",
+            help="Explicit SSH target, for example user@ganymede2.utdallas.edu.",
+        ),
+    ] = None,
+) -> None:
+    """Open an interactive SSH bootstrap session without storing passwords."""
+    profile = _hpc_profile_or_exit(profile_name)
+    updates: dict[str, str | None] = {}
+    if target:
+        updates["ssh_target"] = target
+        updates["ssh_alias"] = None
+        updates["ssh_user"] = None
+        updates["ssh_host"] = None
+    if user or host:
+        if not user or not host:
+            _exit_export_error("--user and --host must be provided together")
+        updates["ssh_user"] = user
+        updates["ssh_host"] = host
+        updates["ssh_alias"] = None
+    try:
+        profile = type(profile).model_validate({**profile.model_dump(), **updates})
+        command = build_ssh_connect_command(profile)
+        console.print(
+            "Opening SSH through your terminal. FoldForge will not read or store passwords."
+        )
+        console.print("Command: " + " ".join(shlex.quote(part) for part in command))
+        result = connect_profile(profile)
+    except (ExportError, ValidationError) as exc:
+        _exit_export_error(str(exc))
+    if result.returncode != 0:
+        raise typer.Exit(result.returncode)
+    console.print("OK: SSH bootstrap command completed.")
 
 
 @hpc_app.command("submit")
@@ -538,10 +615,27 @@ def hpc_submit_command(
         bool,
         typer.Option("--resubmit", help="Allow submitting a bundle that already has a job id."),
     ] = False,
+    allow_password_auth_for_testing: Annotated[
+        bool,
+        typer.Option("--allow-password-auth-for-testing", help=PASSWORD_AUTH_WARNING),
+    ] = False,
+    keychain_service: Annotated[
+        str,
+        typer.Option("--keychain-service", help="macOS Keychain service for test SSH auth."),
+    ] = "foldforge-g2-ssh",
+    keychain_account: Annotated[
+        str | None,
+        typer.Option("--keychain-account", help="macOS Keychain account for test SSH auth."),
+    ] = None,
 ) -> None:
     """Submit an already prepared and reviewed G2 bundle."""
     try:
-        result = submit_plan(plan_path, resubmit=resubmit)
+        password_auth = _hpc_testing_password_auth_or_exit(
+            allow_password_auth_for_testing,
+            keychain_service=keychain_service,
+            keychain_account=keychain_account,
+        )
+        result = submit_plan(plan_path, resubmit=resubmit, password_auth=password_auth)
     except HpcCommandError as exc:
         _exit_export_error(str(exc))
     console.print(f"OK: submitted SLURM job {result.job_id}.")
@@ -564,10 +658,27 @@ def hpc_status_command(
             help="Path to slurm_submission.json.",
         ),
     ],
+    allow_password_auth_for_testing: Annotated[
+        bool,
+        typer.Option("--allow-password-auth-for-testing", help=PASSWORD_AUTH_WARNING),
+    ] = False,
+    keychain_service: Annotated[
+        str,
+        typer.Option("--keychain-service", help="macOS Keychain service for test SSH auth."),
+    ] = "foldforge-g2-ssh",
+    keychain_account: Annotated[
+        str | None,
+        typer.Option("--keychain-account", help="macOS Keychain account for test SSH auth."),
+    ] = None,
 ) -> None:
     """Show live queue status, falling back to SLURM accounting."""
     try:
-        result = status_submission(submission_path)
+        password_auth = _hpc_testing_password_auth_or_exit(
+            allow_password_auth_for_testing,
+            keychain_service=keychain_service,
+            keychain_account=keychain_account,
+        )
+        result = status_submission(submission_path, password_auth=password_auth)
     except HpcCommandError as exc:
         _exit_export_error(str(exc))
     console.print(f"{result.source}:")
@@ -587,10 +698,31 @@ def hpc_fetch_command(
         ),
     ],
     out_dir: Annotated[Path, typer.Option("--out-dir", help="Local output directory.")],
+    allow_password_auth_for_testing: Annotated[
+        bool,
+        typer.Option("--allow-password-auth-for-testing", help=PASSWORD_AUTH_WARNING),
+    ] = False,
+    keychain_service: Annotated[
+        str,
+        typer.Option("--keychain-service", help="macOS Keychain service for test SSH auth."),
+    ] = "foldforge-g2-ssh",
+    keychain_account: Annotated[
+        str | None,
+        typer.Option("--keychain-account", help="macOS Keychain account for test SSH auth."),
+    ] = None,
 ) -> None:
     """Fetch available results incrementally without mirror-delete."""
     try:
-        result = fetch_submission(submission_path, output_dir=out_dir)
+        password_auth = _hpc_testing_password_auth_or_exit(
+            allow_password_auth_for_testing,
+            keychain_service=keychain_service,
+            keychain_account=keychain_account,
+        )
+        result = fetch_submission(
+            submission_path,
+            output_dir=out_dir,
+            password_auth=password_auth,
+        )
     except HpcCommandError as exc:
         _exit_export_error(str(exc))
     console.print(f"OK: fetched available outputs into {result.output_dir}.")
@@ -612,10 +744,27 @@ def hpc_cancel_command(
             help="Path to slurm_submission.json.",
         ),
     ],
+    allow_password_auth_for_testing: Annotated[
+        bool,
+        typer.Option("--allow-password-auth-for-testing", help=PASSWORD_AUTH_WARNING),
+    ] = False,
+    keychain_service: Annotated[
+        str,
+        typer.Option("--keychain-service", help="macOS Keychain service for test SSH auth."),
+    ] = "foldforge-g2-ssh",
+    keychain_account: Annotated[
+        str | None,
+        typer.Option("--keychain-account", help="macOS Keychain account for test SSH auth."),
+    ] = None,
 ) -> None:
     """Cancel a submitted SLURM job with scancel and record the result."""
     try:
-        result = cancel_submission(submission_path)
+        password_auth = _hpc_testing_password_auth_or_exit(
+            allow_password_auth_for_testing,
+            keychain_service=keychain_service,
+            keychain_account=keychain_account,
+        )
+        result = cancel_submission(submission_path, password_auth=password_auth)
     except HpcCommandError as exc:
         _exit_export_error(str(exc))
     console.print("OK: cancellation requested.")
@@ -2626,6 +2775,39 @@ def _hpc_profile_or_exit(profile_name: str) -> Any:
         available = ", ".join(sorted(profiles))
         _exit_export_error(f"unknown HPC profile {profile_name!r}; available profiles: {available}")
         raise typer.Exit(1) from exc
+
+
+def _hpc_testing_password_auth_or_exit(
+    allow_password_auth_for_testing: bool,
+    *,
+    keychain_service: str,
+    keychain_account: str | None,
+    profile: Any | None = None,
+) -> KeychainPasswordAuth | None:
+    if not allow_password_auth_for_testing:
+        return None
+    account = keychain_account or _infer_hpc_keychain_account(profile)
+    if not account:
+        _exit_export_error(
+            "--allow-password-auth-for-testing requires --keychain-account unless "
+            "the profile has ssh_user or an ssh_target like user@host"
+        )
+    err_console.print(
+        "warning: using testing-only SSH password auth via macOS Keychain/SSH_ASKPASS."
+    )
+    return KeychainPasswordAuth(service=keychain_service, account=account)
+
+
+def _infer_hpc_keychain_account(profile: Any | None) -> str | None:
+    if profile is None:
+        return None
+    ssh_user = getattr(profile, "ssh_user", None)
+    if isinstance(ssh_user, str) and ssh_user:
+        return ssh_user
+    target = getattr(profile, "resolved_ssh_target", "")
+    if isinstance(target, str) and "@" in target:
+        return target.split("@", 1)[0]
+    return None
 
 
 def _hpc_job_dir_name(name: str) -> str:

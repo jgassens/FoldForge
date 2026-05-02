@@ -141,6 +141,10 @@ struct WorkflowView: View {
                 PathTextRow(title: "Local bundle directory", path: $model.hpcBundlePath)
             case .g2Doctor:
                 PathTextRow(title: "G2 profile", path: $model.hpcProfileName)
+            case .g2Connect:
+                PathTextRow(title: "G2 profile", path: $model.hpcProfileName)
+                PathTextRow(title: "SSH username", path: $model.hpcSshUser)
+                PathTextRow(title: "SSH host", path: $model.hpcSshHost)
             case .g2ReviewBundle:
                 PathTextRow(title: "slurm_plan.json", path: $model.hpcPlanPath)
                 PathTextRow(title: "slurm_submission.json", path: $model.hpcSubmissionPath)
@@ -335,7 +339,7 @@ struct WorkflowView: View {
                     .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 }
 
-                Text(model.canSubmitG2 ? "Manifest files are present." : "Prepare a bundle before submitting; the plan and manifest must both exist.")
+                Text(model.canSubmitG2 ? "Manifest files are present and Doctor has passed." : "Prepare a bundle and run Doctor successfully before submitting.")
                     .font(.caption)
                     .foregroundStyle(model.canSubmitG2 ? Color.secondary : Color.orange)
             }

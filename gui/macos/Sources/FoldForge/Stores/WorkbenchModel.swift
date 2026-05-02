@@ -20,6 +20,8 @@ final class WorkbenchModel: ObservableObject {
     @Published var resolvedCandidatesPath = ""
     @Published var alphaFoldServerUploadPath = ""
     @Published var hpcProfileName = "ganymede2"
+    @Published var hpcSshUser = ""
+    @Published var hpcSshHost = "ganymede2.utdallas.edu"
     @Published var hpcBundlePath = ""
     @Published var hpcPlanPath = ""
     @Published var hpcSubmissionPath = ""
@@ -234,6 +236,8 @@ final class WorkbenchModel: ObservableObject {
             .appendingPathComponent("manifest.sha256")
             .path
         return FileManager.default.fileExists(atPath: manifest)
+            && lastResultStepID == .g2Doctor
+            && status == "Completed"
     }
 
     var resolvedCandidateSelectionPathForPreview: String {
@@ -328,17 +332,24 @@ final class WorkbenchModel: ObservableObject {
 
     func runSelectedStep() async {
         do {
-            guard let selectedStepID, let controller = selectedController else {
+            guard let selectedStepID, let selectedStep, let controller = selectedController else {
                 throw WorkflowInputError.missingWorkflow
             }
             try controller.prepareToRun(selectedStepID, context: self)
             let command = try controller.command(for: selectedStepID, context: self)
             let action = ModuleAction(command: command)
-            output = "Running \(command.displayText)..."
+            output = selectedStep.execution == .interactiveTerminal
+                ? "Opening Terminal for \(command.displayText)..."
+                : "Running \(command.displayText)..."
             lastResultStepID = selectedStepID
             status = "Running"
             isRunning = true
-            let result = await cli.run(arguments: command.arguments)
+            let result: CommandResult
+            if selectedStep.execution == .interactiveTerminal {
+                result = await cli.openInteractiveTerminal(arguments: command.arguments)
+            } else {
+                result = await cli.run(arguments: command.arguments)
+            }
             isRunning = false
             status = result.succeeded ? "Completed" : "Failed with exit code \(result.exitCode)"
             output = result.combinedOutput

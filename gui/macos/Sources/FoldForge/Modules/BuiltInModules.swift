@@ -505,6 +505,21 @@ struct G2HpcModule: ModuleController {
                 supportsOverwrite: true
             ),
             step(
+                .g2Connect,
+                title: "Connect to Ganymede2",
+                subtitle: "Open SSH in Terminal",
+                systemImage: "terminal",
+                explanation: "Open a real Terminal session so SSH can ask for your password and establish a reusable control connection. FoldForge does not read, store, pass, or log passwords.",
+                checklist: [
+                    "Enter the Ganymede2 username and host.",
+                    "Let SSH ask for the password in Terminal.",
+                    "Leave the control connection available for Doctor and Submit.",
+                ],
+                outputPlaceholder: "Terminal launch status will appear here. Any SSH password prompt stays in Terminal.",
+                runButtonTitle: "Open SSH Terminal",
+                execution: .interactiveTerminal
+            ),
+            step(
                 .g2Doctor,
                 title: "Doctor",
                 subtitle: "Check G2 readiness",
@@ -581,8 +596,12 @@ struct G2HpcModule: ModuleController {
         switch step {
         case .g2ChooseFoldSpec:
             return true
-        case .g2ValidateFoldSpec, .g2PrepareBundle, .g2Doctor:
+        case .g2ValidateFoldSpec, .g2PrepareBundle, .g2Connect:
             return context.hasFoldSpecSelection
+        case .g2Doctor:
+            return context.hasFoldSpecSelection
+                && context.lastResultStepID == .g2Connect
+                && context.status == "Completed"
         case .g2ReviewBundle, .g2Submit:
             return context.hasG2PlanSelection
         case .g2Status, .g2Fetch:
@@ -599,6 +618,8 @@ struct G2HpcModule: ModuleController {
             return nil
         }
         switch step {
+        case .g2Doctor:
+            return .g2Connect
         case .g2ReviewBundle, .g2Submit:
             return .g2PrepareBundle
         case .g2Status, .g2Fetch:
@@ -612,6 +633,8 @@ struct G2HpcModule: ModuleController {
 
     func prerequisiteMessage(for step: ModuleStepID, context: WorkbenchModel) -> String {
         switch step {
+        case .g2Doctor:
+            return "Open the Ganymede2 SSH terminal step first, then run Doctor with the established SSH session."
         case .g2ReviewBundle, .g2Submit:
             return "Prepare the G2 bundle first. Review and submit controls appear after there is a slurm_plan.json to inspect."
         case .g2Status, .g2Fetch:
@@ -629,6 +652,8 @@ struct G2HpcModule: ModuleController {
             return context.hasFoldSpecSelection
         case .g2PrepareBundle:
             return context.hasG2PlanSelection
+        case .g2Connect:
+            return context.lastResultStepID == step && context.status == "Completed"
         case .g2ReviewBundle:
             return context.canSubmitG2
         case .g2Submit:
@@ -675,6 +700,20 @@ struct G2HpcModule: ModuleController {
                 "--profile",
                 profile.isEmpty ? "ganymede2" : profile,
             ])
+        case .g2Connect:
+            let profile = context.hpcProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
+            var arguments = [
+                "hpc",
+                "connect",
+                "--profile",
+                profile.isEmpty ? "ganymede2" : profile,
+            ]
+            let user = context.hpcSshUser.trimmingCharacters(in: .whitespacesAndNewlines)
+            let host = context.hpcSshHost.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !user.isEmpty && !host.isEmpty {
+                arguments.append(contentsOf: ["--user", user, "--host", host])
+            }
+            return CLICommand(arguments: arguments)
         case .g2Submit:
             return CLICommand(arguments: [
                 "hpc",
@@ -725,6 +764,8 @@ struct G2HpcModule: ModuleController {
     ) async throws {
         if step == .g2PrepareBundle {
             context.fillDefaultG2Paths()
+            context.selectedStepID = .g2Connect
+        } else if step == .g2Connect {
             context.selectedStepID = .g2Doctor
         } else if step == .g2Submit {
             context.fillDefaultG2Paths()

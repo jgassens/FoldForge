@@ -50,6 +50,7 @@ extension ModuleStepID {
     static let g2ChooseFoldSpec = ModuleStepID(rawValue: "g2-choose-foldspec")
     static let g2ValidateFoldSpec = ModuleStepID(rawValue: "g2-validate")
     static let g2PrepareBundle = ModuleStepID(rawValue: "g2-prepare")
+    static let g2Connect = ModuleStepID(rawValue: "g2-connect")
     static let g2Doctor = ModuleStepID(rawValue: "g2-doctor")
     static let g2ReviewBundle = ModuleStepID(rawValue: "g2-review")
     static let g2Submit = ModuleStepID(rawValue: "g2-submit")
@@ -60,6 +61,7 @@ extension ModuleStepID {
 
 enum ModuleStepExecution: Equatable {
     case runnable
+    case interactiveTerminal
     case manual
     case instruction
 }

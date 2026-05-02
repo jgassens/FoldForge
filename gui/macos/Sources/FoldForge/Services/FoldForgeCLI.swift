@@ -43,6 +43,14 @@ final class FoldForgeCLI: @unchecked Sendable {
         }
     }
 
+    func openInteractiveTerminal(arguments: [String]) async -> CommandResult {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: self.openTerminalSynchronously(arguments: arguments))
+            }
+        }
+    }
+
     private func runSynchronously(arguments: [String]) -> CommandResult {
         let process = Process()
         let stdout = Pipe()
@@ -109,6 +117,54 @@ final class FoldForgeCLI: @unchecked Sendable {
         } catch {
             return CommandResult(exitCode: 127, stdout: "", stderr: "Could not run FoldForge CLI: \(error)")
         }
+    }
+
+    private func openTerminalSynchronously(arguments: [String]) -> CommandResult {
+        let command = terminalShellCommand(arguments: arguments)
+        let appleScript = """
+        tell application "Terminal"
+            activate
+            do script "\(appleScriptEscaped(command))"
+        end tell
+        """
+        let process = Process()
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", appleScript]
+        process.standardOutput = stdout
+        process.standardError = stderr
+        do {
+            try process.run()
+            process.waitUntilExit()
+            let stdoutText = String(data: stdout.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let stderrText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            let message = "Opened Terminal for interactive SSH. Password prompts stay inside SSH."
+            return CommandResult(
+                exitCode: process.terminationStatus,
+                stdout: _joinStdout(stdoutText, message),
+                stderr: stderrText
+            )
+        } catch {
+            return CommandResult(exitCode: 127, stdout: "", stderr: "Could not open Terminal: \(error)")
+        }
+    }
+
+    private func terminalShellCommand(arguments: [String]) -> String {
+        let python = repoRoot.appendingPathComponent(".venv/bin/python3")
+        let launcher = repoRoot.appendingPathComponent("run-app")
+        if fileManager.isExecutableFile(atPath: python.path) {
+            let invocation = ([python.path, "-m", "foldfoundry.cli"] + arguments)
+                .map(shellQuoted)
+                .joined(separator: " ")
+            return "cd \(shellQuoted(repoRoot.path)) && PYTHONPATH=\(shellQuoted(repoRoot.appendingPathComponent("src").path)) \(invocation)"
+        } else if fileManager.isExecutableFile(atPath: launcher.path) {
+            let invocation = ([launcher.path] + arguments)
+                .map(shellQuoted)
+                .joined(separator: " ")
+            return "cd \(shellQuoted(repoRoot.path)) && \(invocation)"
+        }
+        return (["foldforge"] + arguments).map(shellQuoted).joined(separator: " ")
     }
 
     static func resolveRepoRoot() -> URL {
@@ -179,4 +235,15 @@ private final class PipeCapture: @unchecked Sendable {
 private func _joinStderr(_ stderr: String, _ message: String) -> String {
     let trimmed = stderr.trimmingCharacters(in: .whitespacesAndNewlines)
     return trimmed.isEmpty ? message : "\(trimmed)\n\(message)"
+}
+
+private func _joinStdout(_ stdout: String, _ message: String) -> String {
+    let trimmed = stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? message : "\(trimmed)\n\(message)"
+}
+
+private func appleScriptEscaped(_ value: String) -> String {
+    value
+        .replacingOccurrences(of: "\\", with: "\\\\")
+        .replacingOccurrences(of: "\"", with: "\\\"")
 }

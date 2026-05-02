@@ -1,5 +1,5 @@
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -16,6 +16,8 @@ from foldfoundry.hpc.profiles import HpcProfile, builtin_profiles, load_hpc_prof
 from foldfoundry.hpc.slurm import render_sbatch_script
 from foldfoundry.hpc.transport import (
     CommandResult,
+    KeychainPasswordAuth,
+    build_ssh_connect_command,
     cancel_submission,
     doctor_profile,
     fetch_submission,
@@ -31,10 +33,17 @@ class FakeRunner:
     def __init__(self, responses: dict[str, CommandResult] | None = None) -> None:
         self.responses = responses or {}
         self.commands: list[list[str]] = []
+        self.environments: list[Mapping[str, str] | None] = []
 
-    def run(self, args: Sequence[str]) -> CommandResult:
+    def run(
+        self,
+        args: Sequence[str],
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> CommandResult:
         command = list(args)
         self.commands.append(command)
+        self.environments.append(env)
         joined = " ".join(command)
         for needle, response in self.responses.items():
             if needle in joined:
@@ -97,6 +106,22 @@ def test_profile_validation_rejects_shell_fragments_and_cpus_per_gpu() -> None:
         concrete_profile(modules=["apptainer;rm"])
     with pytest.raises(ValueError, match="cpus_per_gpu"):
         concrete_profile(cpus_per_gpu=8)
+
+
+def test_profile_accepts_explicit_ssh_target_and_builds_interactive_connect() -> None:
+    target_profile = concrete_profile(ssh_target="jjg130230@ganymede2.utdallas.edu")
+    assert target_profile.resolved_ssh_target == "jjg130230@ganymede2.utdallas.edu"
+
+    split_profile = concrete_profile(
+        ssh_user="jjg130230",
+        ssh_host="ganymede2.utdallas.edu",
+    )
+    command = build_ssh_connect_command(split_profile)
+
+    assert split_profile.resolved_ssh_target == "jjg130230@ganymede2.utdallas.edu"
+    assert "BatchMode=yes" not in command
+    assert command[-2:] == ["jjg130230@ganymede2.utdallas.edu", "true"]
+    assert any("ControlMaster=auto" in arg for arg in command)
 
 
 def test_preempt_partition_requires_explicit_acknowledgement() -> None:
@@ -170,6 +195,41 @@ def test_submit_refuses_duplicate_and_resubmit_uses_sbatch_parsable(tmp_path: Pa
 
     resubmitted = submit_plan(plan_path, resubmit=True, runner=runner)
     assert resubmitted.job_id == "12345"
+
+
+def test_testing_keychain_password_auth_uses_askpass_without_batch_mode(tmp_path: Path) -> None:
+    plan_path = prepare_bundle(tmp_path)
+    runner = FakeRunner(
+        {
+            "sbatch --parsable": CommandResult(
+                args=[],
+                returncode=0,
+                stdout="12345;ganymede2\n",
+                stderr="",
+            )
+        }
+    )
+
+    submit_plan(
+        plan_path,
+        runner=runner,
+        password_auth=KeychainPasswordAuth(
+            service="foldforge-g2-ssh",
+            account="jjg130230",
+        ),
+    )
+
+    ssh_commands = [command for command in runner.commands if command and command[0] == "ssh"]
+    assert ssh_commands
+    assert all("BatchMode=yes" not in command for command in ssh_commands)
+    assert all("NumberOfPasswordPrompts=1" in command for command in ssh_commands)
+    rsync_command = next(command for command in runner.commands if command[:2] == ["rsync", "-a"])
+    assert "BatchMode=yes" not in rsync_command
+    assert "NumberOfPasswordPrompts=1" in " ".join(rsync_command)
+    auth_env = next(env for env in runner.environments if env and "SSH_ASKPASS" in env)
+    assert auth_env["SSH_ASKPASS_REQUIRE"] == "force"
+    assert "DISPLAY" in auth_env
+    assert not Path(auth_env["SSH_ASKPASS"]).exists()
 
 
 def test_status_falls_back_from_squeue_to_sacct(tmp_path: Path) -> None:
@@ -301,6 +361,43 @@ def test_cli_hpc_list_and_inspect_profiles(monkeypatch: pytest.MonkeyPatch, tmp_
     assert "gpu-preempt-h100" in listed.output
     assert inspected.exit_code == 0
     assert "partition: coskunuzer" in inspected.output
+
+
+def test_cli_password_auth_requires_keychain_account_when_profile_has_alias(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    profile_file = tmp_path / "profiles.yaml"
+    profile_file.write_text(
+        """
+profiles:
+  test-g2:
+    ssh_target: ganymede2
+    remote_work_root: /groups/pi/foldforge/runs
+    scratch_root: ~/scratch
+    partition: coskunuzer
+    container_image: /groups/pi/containers/alphafold3.sif
+    model_dir: /groups/pi/alphafold3/models
+    database_dir: /groups/pi/alphafold3/databases
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("FOLDFORGE_HPC_PROFILE_PATH", str(profile_file))
+    runner = CliRunner()
+
+    result = runner.invoke(
+        app,
+        [
+            "hpc",
+            "doctor",
+            "--profile",
+            "test-g2",
+            "--allow-password-auth-for-testing",
+        ],
+    )
+
+    assert result.exit_code == 2
+    assert "--keychain-account" in result.output
 
 
 def test_user_profile_file_overrides_builtins(tmp_path: Path) -> None:

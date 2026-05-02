@@ -28,6 +28,7 @@ final class WorkflowModelTests: XCTestCase {
             "Choose FoldSpec",
             "Validate",
             "Prepare Bundle",
+            "Connect to Ganymede2",
             "Doctor",
             "Review Bundle",
             "Submit",
@@ -69,7 +70,7 @@ final class WorkflowModelTests: XCTestCase {
                     let command = try controller.command(for: step.id, context: model)
                     XCTAssertFalse(command.arguments.isEmpty, "\(controller.descriptor.title) \(step.title)")
                     XCTAssertTrue(command.displayText.hasPrefix("foldforge "))
-                    XCTAssertEqual(step.execution, .runnable)
+                    XCTAssertTrue(step.execution == .runnable || step.execution == .interactiveTerminal)
                 } else {
                     XCTAssertTrue(
                         step.execution == .manual || step.execution == .instruction,
@@ -182,6 +183,10 @@ final class WorkflowModelTests: XCTestCase {
         XCTAssertFalse(model.canSubmitG2)
 
         try "abc  input.json\n".write(to: manifest, atomically: true, encoding: .utf8)
+        XCTAssertFalse(model.canSubmitG2)
+
+        model.lastResultStepID = .g2Doctor
+        model.status = "Completed"
         XCTAssertTrue(model.canSubmitG2)
         XCTAssertTrue(model.isStepContentAvailable(.g2Submit, in: .g2Hpc))
     }
@@ -382,6 +387,8 @@ final class WorkflowModelTests: XCTestCase {
     func testG2CommandsUseReviewedPlanPaths() throws {
         let model = configuredCommandModel()
         model.hpcProfileName = "coskunuzer-h100"
+        model.hpcSshUser = "jjg130230"
+        model.hpcSshHost = "ganymede2.utdallas.edu"
         model.hpcPlanPath = "/tmp/review/slurm_plan.json"
         model.hpcSubmissionPath = "/tmp/review/slurm_submission.json"
         let controller = model.moduleCatalog.controller(for: .g2Hpc)!
@@ -398,6 +405,22 @@ final class WorkflowModelTests: XCTestCase {
             "--out-dir",
             "/tmp/foldforge-gui/runs/example/g2",
         ])
+
+        let connect = try controller.command(for: .g2Connect, context: model)
+        XCTAssertEqual(connect.arguments, [
+            "hpc",
+            "connect",
+            "--profile",
+            "coskunuzer-h100",
+            "--user",
+            "jjg130230",
+            "--host",
+            "ganymede2.utdallas.edu",
+        ])
+        XCTAssertEqual(
+            controller.descriptor(for: .g2Connect)?.execution,
+            .interactiveTerminal
+        )
 
         let submit = try controller.command(for: .g2Submit, context: model)
         XCTAssertEqual(submit.arguments, ["hpc", "submit", "/tmp/review/slurm_plan.json"])

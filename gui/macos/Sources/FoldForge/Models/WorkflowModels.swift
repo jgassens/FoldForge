@@ -104,7 +104,7 @@ enum WorkflowInputError: LocalizedError, Equatable {
         case .missingLinker:
             "Enter a linker pattern or choose GGGGSx3 or No linker."
         case .noCommandForStep:
-            "This module step is an instruction step, not a CLI action."
+            "This module step is not a captured CLI action."
         }
     }
 }
