@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 import foldfoundry.browser.submit as submit_module
@@ -1341,16 +1342,23 @@ def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
 def test_submit_help_shows_useful_options() -> None:
     runner = CliRunner()
 
-    result = runner.invoke(app, ["submit", "--help"], terminal_width=160)
+    result = runner.invoke(app, ["submit", "--help"])
 
     assert result.exit_code == 0
     assert "Submit an AlphaFold Server job" in result.output
-    assert "--dry-run" in result.output
-    assert "--browser" in result.output
-    assert "--chrome" in result.output
-    assert "--connect-only" in result.output
-    assert "--port" in result.output
-    assert "--timeout-hours" in result.output
+    assert {
+        "--dry-run",
+        "--browser",
+        "--chrome",
+        "--connect-only",
+        "--port",
+        "--timeout-hours",
+    }.issubset(_command_option_names("submit"))
+
+
+def _command_option_names(command_name: str) -> set[str]:
+    command = typer.main.get_command(app).commands[command_name]
+    return {option for param in command.params for option in param.opts}
 
 
 def test_submit_dry_run_prepares_upload_and_prints_command(

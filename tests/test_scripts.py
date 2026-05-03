@@ -75,13 +75,13 @@ def test_foldfoundry_console_script_help_without_pythonpath() -> None:
 
 def _hidden_foldfoundry_editable_pth() -> bool:
     hidden_flag = getattr(stat, "UF_HIDDEN", 0)
-    if not hidden_flag:
+    if not hidden_flag or sys.platform != "darwin":
         return False
     for path in Path(sys.prefix).glob("lib/python*/site-packages/*.pth"):
         if "foldfoundry" not in path.name.lower():
             continue
         try:
-            if path.stat().st_flags & hidden_flag:
+            if getattr(path.stat(), "st_flags", 0) & hidden_flag:
                 return True
         except OSError:
             continue
