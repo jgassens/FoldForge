@@ -1341,7 +1341,7 @@ def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
 def test_submit_help_shows_useful_options() -> None:
     runner = CliRunner()
 
-    result = runner.invoke(app, ["submit", "--help"])
+    result = runner.invoke(app, ["submit", "--help"], terminal_width=160)
 
     assert result.exit_code == 0
     assert "Submit an AlphaFold Server job" in result.output
