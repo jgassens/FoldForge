@@ -13,6 +13,7 @@ pytestmark = pytest.mark.live
 RCSB_REAL_STRUCTURE_SMOKE_CASES = (
     ("7LGE", False),
     ("1QBE", True),
+    ("4V4M", True),
     ("5UU5", False),
 )
 
