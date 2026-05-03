@@ -111,6 +111,12 @@ Implementation milestones:
    - Detect mmCIF biological assemblies, PDB BIOMT, mmCIF/PDB NCS, crystal
      unit-cell/space-group metadata, and deposited-coordinate fallback.
    - Expose `foldforge symmetry inspect STRUCTURE --json --out report.json`.
+   - Keep opt-in real-data smoke coverage for user-supplied RCSB structures
+     `7LGE`, `1QBE`, and `5UU5`. As of the live smoke added here, `1QBE` is the
+     crystallographic positive case, while `7LGE` and `5UU5` exercise
+     non-crystallographic deposited-coordinate fallback. These must remain live
+     smoke tests, not network-dependent default unit tests or structure-specific
+     code paths.
 3. Kabsch graft into source frame.
    - Add anchor mapping, rigid fitting, transform application, and strict
      scaffold-preservation tests without requiring any model backend.
