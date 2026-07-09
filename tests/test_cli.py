@@ -1650,18 +1650,23 @@ def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
 
 
 def test_submit_help_shows_useful_options() -> None:
-    runner = CliRunner()
+    # Introspect the command definition rather than the Rich-rendered `--help`
+    # text: at narrow/headless terminal widths Rich hard-wraps option flags
+    # (e.g. "--dry-run" across two lines), which made this assertion flaky on CI.
+    from typer.main import get_command
 
-    result = runner.invoke(app, ["submit", "--help"], env={"COLUMNS": "200"})
+    submit = get_command(app).commands["submit"]
+    option_flags = {opt for param in submit.params for opt in param.opts}
 
-    assert result.exit_code == 0
-    assert "Prepare AlphaFold Server Upload JSON" in result.output
-    assert "--dry-run" in result.output
-    assert "--browser" in result.output
-    assert "--chrome" in result.output
-    assert "--connect-only" in result.output
-    assert "--port" in result.output
-    assert "--timeout-hours" in result.output
+    assert "Prepare AlphaFold Server Upload JSON" in (submit.help or "")
+    assert {
+        "--dry-run",
+        "--browser",
+        "--chrome",
+        "--connect-only",
+        "--port",
+        "--timeout-hours",
+    } <= option_flags
 
 
 def test_submit_dry_run_prepares_upload_and_prints_command(
