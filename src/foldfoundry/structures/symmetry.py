@@ -1,6 +1,7 @@
 """Symmetry and packing metadata inspection."""
 
 from collections.abc import Iterable
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -86,17 +87,22 @@ def _mmcif_biological_assemblies(block: Any) -> list[SymmetryContext]:
         chain_operator_mapping: dict[str, list[str]] = {}
         raw_expressions: list[str] = []
         warnings: list[str] = []
+        expression_operator_map: dict[str, Transform] = {}
         for index in row_indices:
             expression = _column_value(assembly_gen, "oper_expression", index) or "1"
             raw_expressions.append(expression)
-            operator_ids = _operator_ids_from_expression(expression)
+            operators_from_expression, missing = _operators_from_expression(
+                expression,
+                operator_map,
+            )
+            operator_ids = [operator.id for operator in operators_from_expression]
+            expression_operator_map.update(
+                {operator.id: operator for operator in operators_from_expression}
+            )
             chains = _split_csv(_column_value(assembly_gen, "asym_id_list", index) or "")
             for chain_id in chains:
                 chain_operator_mapping.setdefault(chain_id, [])
                 chain_operator_mapping[chain_id].extend(operator_ids)
-            missing = [
-                operator_id for operator_id in operator_ids if operator_id not in operator_map
-            ]
             if missing:
                 warnings.append(
                     "operator matrix missing for IDs: " + ", ".join(_ordered_unique(missing))
@@ -108,9 +114,9 @@ def _mmcif_biological_assemblies(block: Any) -> list[SymmetryContext]:
             for operator_id in operator_ids
         )
         operators = [
-            operator_map[operator_id]
+            expression_operator_map[operator_id]
             for operator_id in selected_operator_ids
-            if operator_id in operator_map
+            if operator_id in expression_operator_map
         ]
         contexts.append(
             SymmetryContext(
@@ -487,3 +493,90 @@ def _first_present(*values: str | None) -> str | None:
         if value:
             return value
     return None
+
+
+def _operators_from_expression(
+    expression: str,
+    operator_map: dict[str, Transform],
+) -> tuple[list[Transform], list[str]]:
+    groups = _operator_expression_groups(expression)
+    operators: list[Transform] = []
+    missing: list[str] = []
+    for operator_ids in product(*groups):
+        components: list[Transform] = []
+        for operator_id in operator_ids:
+            operator = operator_map.get(operator_id)
+            if operator is None:
+                missing.append(operator_id)
+                continue
+            components.append(operator)
+        if len(components) != len(operator_ids):
+            continue
+        operators.append(_compose_operator_components(components))
+    return operators, _ordered_unique(missing)
+
+
+def _operator_expression_groups(expression: str) -> list[list[str]]:
+    stripped = expression.strip()
+    if not stripped:
+        return [["1"]]
+    if "(" not in stripped:
+        return [_operator_ids_from_expression(stripped)]
+
+    groups: list[list[str]] = []
+    position = 0
+    while position < len(stripped):
+        character = stripped[position]
+        if character in " \t,;":
+            position += 1
+            continue
+        if character != "(":
+            next_position = stripped.find("(", position)
+            token = stripped[position:] if next_position == -1 else stripped[position:next_position]
+            groups.append(_operator_ids_from_expression(token))
+            position = len(stripped) if next_position == -1 else next_position
+            continue
+        end = stripped.find(")", position + 1)
+        if end == -1:
+            groups.append(_operator_ids_from_expression(stripped[position + 1 :]))
+            break
+        groups.append(_operator_ids_from_expression(stripped[position + 1 : end]))
+        position = end + 1
+    return [group for group in groups if group] or [["1"]]
+
+
+def _compose_operator_components(components: list[Transform]) -> Transform:
+    if len(components) == 1:
+        return components[0]
+    composed = components[0]
+    for component in components[1:]:
+        composed = _compose_transforms(composed, component)
+    return Transform(
+        id="x".join(component.id for component in components),
+        name="composed " + " x ".join(component.id for component in components),
+        rotation=composed.rotation,
+        translation=composed.translation,
+        source=composed.source,
+    )
+
+
+def _compose_transforms(first: Transform, second: Transform) -> Transform:
+    rotation = [
+        [
+            sum(second.rotation[row][inner] * first.rotation[inner][column] for inner in range(3))
+            for column in range(3)
+        ]
+        for row in range(3)
+    ]
+    translation = [
+        sum(second.rotation[row][inner] * first.translation[inner] for inner in range(3))
+        + second.translation[row]
+        for row in range(3)
+    ]
+    return Transform(
+        id=f"{first.id}x{second.id}",
+        name=f"{first.name} x {second.name}",
+        rotation=rotation,
+        translation=translation,
+        source=first.source,
+    )

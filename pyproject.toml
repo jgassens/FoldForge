@@ -40,6 +40,7 @@ Issues = "https://github.com/jgassens/FoldForge/issues"
 
 [dependency-groups]
 dev = [
+  "biotite>=1.6.0",
   "mypy>=1.10",
   "pytest>=8.2",
   "pytest-cov>=6.0",

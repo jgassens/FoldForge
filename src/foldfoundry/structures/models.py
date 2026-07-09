@@ -126,3 +126,15 @@ class StructureHandle:
     structure_name: str | None
     coordinate_frame: CoordinateFrameMetadata
     atoms: tuple[AtomRecord, ...]
+
+
+class AssemblyExpansionResult(StrictModel):
+    """Summary for a generated biological assembly."""
+
+    source_path: NonEmptyStr
+    assembly_id: str | None = None
+    atom_count: int
+    chain_count: int
+    operator_count: int
+    chain_copy_mapping: dict[str, str]
+    warnings: list[str] = Field(default_factory=list)

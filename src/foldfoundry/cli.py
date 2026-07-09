@@ -826,6 +826,84 @@ def symmetry_inspect_command(
     _print_symmetry_report_summary(report)
 
 
+@symmetry_app.command("expand")
+def symmetry_expand_command(
+    structure_file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a PDB, .cif, or .mmcif structure file.",
+        ),
+    ],
+    assembly_id: Annotated[
+        str | None,
+        typer.Option("--assembly-id", help="Biological assembly ID to expand."),
+    ] = None,
+    out: Annotated[
+        Path,
+        typer.Option("--out", help="Output mmCIF path for the expanded biological assembly."),
+    ] = Path("engineered_assembly.cif"),
+    report_out: Annotated[
+        Path | None,
+        typer.Option("--report-out", help="Optional JSON summary output path."),
+    ] = None,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print the machine-readable expansion summary as JSON."),
+    ] = False,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Overwrite output files if they exist."),
+    ] = False,
+) -> None:
+    """Expand one biological assembly and write a source-frame mmCIF artifact."""
+    from foldfoundry.structures.assembly import expand_biological_assembly_file
+    from foldfoundry.structures.io import write_atom_records_mmcif
+
+    try:
+        atoms, result, coordinate_frame = expand_biological_assembly_file(
+            structure_file,
+            assembly_id=assembly_id,
+        )
+        output_path = write_atom_records_mmcif(
+            atoms,
+            out,
+            coordinate_frame=coordinate_frame,
+            structure_name=f"foldforge_assembly_{result.assembly_id or '1'}",
+            force=force,
+        )
+    except StructureError as exc:
+        _exit_structure_error(str(exc))
+
+    payload = result.model_dump(mode="json", exclude_none=True)
+    if report_out is not None:
+        try:
+            write_json(
+                payload,
+                report_out,
+                force=force,
+                sort_keys=True,
+                error_label="could not write assembly expansion report",
+            )
+        except ExportError as exc:
+            _exit_export_error(str(exc))
+        console.print(f"OK: wrote assembly expansion report to {report_out}.")
+
+    console.print(f"OK: wrote biological assembly to {output_path}.")
+    console.print(
+        f"Assembly {result.assembly_id or '?'}: "
+        f"{result.atom_count} atoms, {result.chain_count} chains, "
+        f"{result.operator_count} operator(s)."
+    )
+    for warning in result.warnings:
+        console.print(f"warning: {warning}")
+    if json_output:
+        console.print(json.dumps(payload, indent=2, sort_keys=True))
+
+
 @vault_app.command("inspect")
 def vault_inspect_command(
     html: Annotated[
