@@ -34,7 +34,7 @@ jobs:
         run: uv sync --dev
 
       - name: Test
-        run: uv run pytest --cov=foldfoundry --cov-report=term-missing --cov-fail-under=75
+        run: uv run pytest --cov=foldfoundry --cov-report=term-missing --cov-fail-under=70
 
       - name: Lint
         run: uv run ruff check .

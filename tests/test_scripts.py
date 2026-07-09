@@ -107,7 +107,7 @@ def _hidden_foldfoundry_editable_pth() -> bool:
         if "foldfoundry" not in path.name.lower():
             continue
         try:
-            if path.stat().st_flags & hidden_flag:
+            if getattr(path.stat(), "st_flags", 0) & hidden_flag:
                 return True
         except OSError:
             continue

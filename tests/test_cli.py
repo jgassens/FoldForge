@@ -1652,7 +1652,7 @@ def test_browser_dry_run_rejects_smiles_ligand(tmp_path: Path) -> None:
 def test_submit_help_shows_useful_options() -> None:
     runner = CliRunner()
 
-    result = runner.invoke(app, ["submit", "--help"])
+    result = runner.invoke(app, ["submit", "--help"], env={"COLUMNS": "200"})
 
     assert result.exit_code == 0
     assert "Prepare AlphaFold Server Upload JSON" in result.output
